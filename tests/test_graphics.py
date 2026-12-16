@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from k2vora.graphics import GraphicsSettings, GraphicsSettingsStore, SCENES, TRANSITIONS
+from k2vora.graphics import GraphicsSettings, GraphicsSettingsStore, SCENES, TRANSITIONS, LAYOUTS
 
 class BuiltInGraphicsTests(unittest.TestCase):
     def test_many_built_in_animated_scenes(self):
