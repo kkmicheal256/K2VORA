@@ -48,6 +48,8 @@ class PublicPortalTests(unittest.TestCase):
             self.assertIn("message.textContent=translated || liveData.original_text", viewer)
             self.assertNotIn("innerHTML", viewer)
             self.assertIn('id="audience-language"', viewer)
+            self.assertIn('id="speak-message"', viewer)
+            self.assertIn("window.speechSynthesis.speak(utterance)", viewer)
             self.assertIn("renderMessage()", viewer)
             self.assertIn('"viewer.html"', Path(result["manifest"]).read_text(encoding="utf-8"))
 
