@@ -12,6 +12,7 @@ def data_directory():
 
 def main():
     try:
+        from PySide6.QtGui import QColor
         from PySide6.QtWidgets import (
             QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
             QLabel, QLineEdit, QPushButton, QFileDialog, QTableWidget,
@@ -231,7 +232,9 @@ def main():
     clear_background = QPushButton("USE THEME")
     background_row.addWidget(choose_background)
     background_row.addWidget(clear_background)
-    text_content = QLineEdit(graphics_settings.text)
+    text_content = QTextEdit()
+    text_content.setPlainText(graphics_settings.text)
+    text_content.setMaximumHeight(76)
     font_choice = QComboBox()
     font_choice.addItems(["Arial", "Aptos", "Calibri", "Georgia", "Tahoma", "Verdana", "Trebuchet MS"])
     font_choice.setCurrentText(graphics_settings.font_family)
@@ -265,7 +268,7 @@ def main():
         return GraphicsSettings(
             theme=theme_choice.currentText(),
             background_path=background_path.text().strip(),
-            text=text_content.text(),
+            text=text_content.toPlainText(),
             font_family=font_choice.currentText(),
             font_size=font_size.value(),
             text_color=text_color.text().strip() or "#ffffff",
@@ -314,6 +317,7 @@ def main():
             control.textChanged.connect(refresh_graphics_preview)
         else:
             control.valueChanged.connect(refresh_graphics_preview)
+    text_content.textChanged.connect(refresh_graphics_preview)
     bold_text.toggled.connect(refresh_graphics_preview)
     shadow_text.toggled.connect(refresh_graphics_preview)
     refresh_graphics_preview()
