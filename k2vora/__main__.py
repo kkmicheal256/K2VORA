@@ -1359,12 +1359,13 @@ def main():
                                 password = ""
                         key_file = sftp_key.text().strip() or None
                         remote_folder = sftp_remote.text().strip()
+                        remote_port = sftp_port.value()
                         def sync_live_file():
                             try:
                                 from .remote_publish import publish_file_sftp
                                 destination = publish_file_sftp(
                                     root / "public_portal" / "audience-live.json", host, username,
-                                    remote_folder, port=sftp_port.value(), password=password,
+                                    remote_folder, port=remote_port, password=password,
                                     key_filename=key_file
                                 )
                                 sftp_sync_results.put(("ok", destination))
