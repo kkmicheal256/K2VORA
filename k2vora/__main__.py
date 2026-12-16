@@ -510,6 +510,8 @@ def main():
     audio_mute = QCheckBox("Mute selected input")
     audio_start = QPushButton("START ALL INPUTS")
     audio_stop = QPushButton("STOP ALL INPUTS")
+    audio_monitor_start = QPushButton("MONITOR MIX")
+    audio_monitor_stop = QPushButton("STOP MONITOR")
     audio_meter = QProgressBar()
     audio_meter.setRange(0, 100)
     audio_meter.setFormat("Input level %p%")
@@ -520,6 +522,8 @@ def main():
     audio_controls = QHBoxLayout()
     audio_controls.addWidget(audio_start)
     audio_controls.addWidget(audio_stop)
+    audio_controls.addWidget(audio_monitor_start)
+    audio_controls.addWidget(audio_monitor_stop)
     audio_layout.addRow(audio_controls)
     audio_status = QLabel("Audio inputs stopped. Connect a microphone or audio interface.")
     audio_layout.addRow(audio_status)
@@ -591,6 +595,17 @@ def main():
         audio_meter.setValue(0)
         audio_status.setText("Audio inputs stopped.")
 
+    def start_audio_monitor():
+        try:
+            audio_mixer.start_monitor()
+            audio_status.setText("Monitoring the combined microphone mix through the selected system output.")
+        except Exception as exc:
+            QMessageBox.warning(window, "Audio monitor unavailable", str(exc))
+
+    def stop_audio_monitor():
+        audio_mixer.stop_monitor()
+        audio_status.setText("Audio monitor stopped.")
+
     audio_refresh.clicked.connect(refresh_audio_devices)
     audio_add.clicked.connect(add_audio_input)
     audio_gain.valueChanged.connect(configure_audio_channel)
@@ -598,6 +613,8 @@ def main():
     audio_channel_choice.currentIndexChanged.connect(load_audio_channel)
     audio_start.clicked.connect(start_audio_inputs)
     audio_stop.clicked.connect(stop_audio_inputs)
+    audio_monitor_start.clicked.connect(start_audio_monitor)
+    audio_monitor_stop.clicked.connect(stop_audio_monitor)
     audio_meter_timer.timeout.connect(update_audio_meter)
     refresh_audio_devices()
 
@@ -682,7 +699,7 @@ def main():
 
     stream_start.clicked.connect(start_stream)
     stream_stop.clicked.connect(stop_stream)
-    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), stream_timer.stop(), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all()))
+    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), stream_timer.stop(), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all(), audio_mixer.stop_monitor()))
 
     # Direct Bible-library connection: select a licensed local edition and send a verse.
     bible_box=QGroupBox("Bible Library → Live Broadcast")
