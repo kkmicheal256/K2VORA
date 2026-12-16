@@ -1184,6 +1184,15 @@ def main():
         if voice_busy[0]:
             voice_status.setText("Recognition is catching up; one audio window was skipped to keep latency bounded.")
             return
+        try:
+            import numpy as np
+            samples = np.frombuffer(audio_bytes, dtype=np.int16).astype(np.float32)
+            rms_level = float(np.sqrt(np.mean(samples * samples))) if samples.size else 0.0
+        except Exception:
+            rms_level = 0.0
+        if rms_level < 65.0:
+            voice_status.setText("Microphone active · waiting for audible speech (silence filtered).")
+            return
         voice_busy[0] = True
         handle = tempfile.NamedTemporaryFile(prefix="k2vora-voice-", suffix=".wav", delete=False)
         path = handle.name
@@ -1214,6 +1223,8 @@ def main():
     def poll_voice():
         nonlocal voice_capture
         if voice_capture is not None:
+            if voice_capture.last_error:
+                voice_status.setText("Microphone warning: " + str(voice_capture.last_error))
             try:
                 while len(voice_chunks) < 50:
                     voice_chunks.append(voice_capture.read_chunk(timeout=0.001))
@@ -1221,7 +1232,7 @@ def main():
                 pass
             if len(voice_chunks) >= 50:
                 segment = b"".join(voice_chunks[:50])
-                del voice_chunks[:50]
+                del voice_chunks[:45]  # retain 0.5 seconds of overlap so words are not cut at segment edges
                 finish_voice_segment(segment)
         try:
             while True:
