@@ -1,0 +1,12 @@
+argostranslate>=1.9.6
+# OS credential vault support for Google OAuth refresh tokens
+keyring>=25.0
+# Conversational voice playback (online natural voice + Windows offline fallback)
+soundfile>=0.12.1
+pyttsx3>=2.90
+
+# QR code generation for the local phone-audience language selector
+qrcode[pil]>=7.4
+
+# Optional: embeds Bible web-reader plug-ins directly inside K2VORA
+PySide6-Addons>=6.6

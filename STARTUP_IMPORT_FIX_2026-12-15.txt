@@ -1,0 +1,23 @@
+K2VORA STARTUP IMPORT FIX
+Date: 2026-12-15
+
+The startup log showed:
+ImportError: cannot import name 'LiveCaptionState' from 'k2vora.voice_modes'
+
+Cause:
+app.py imported LiveCaptionState, SpeechSessionBuffer, and
+MicrophoneRecoveryMonitor from voice_modes.py, but these classes are
+implemented in speech.py. voice_modes.py contains translation-mode policy.
+
+Fix:
+app.py now imports translation_enabled from voice_modes.py and imports the
+three speech state/helper classes from speech.py.
+
+Validation performed:
+- Python compilation succeeded for app.py, speech.py, and voice_modes.py.
+- Full pytest suite: 419 passed.
+
+Note:
+This is a source-project repair package. It is not a prebuilt Windows EXE.
+The target Windows machine should replace its project with this repaired
+project and launch using its normal K2VORA startup launcher.
