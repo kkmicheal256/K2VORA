@@ -18,7 +18,8 @@ def main():
             QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
             QLabel, QLineEdit, QPushButton, QFileDialog, QTableWidget,
             QTableWidgetItem, QMessageBox, QTabWidget, QFormLayout,
-            QTextEdit, QComboBox, QGroupBox, QSpinBox, QCheckBox
+            QTextEdit, QComboBox, QGroupBox, QSpinBox, QCheckBox,
+            QSlider, QProgressBar
         )
     except ImportError:
         print("K2VORA desktop requires PySide6. Install requirements.txt first.")
@@ -28,7 +29,8 @@ def main():
     from .ministry import ChurchProfile, ChurchProfileStore, AudienceLanguageMode
     from .public_portal import PortalSettings, PortalSettingsStore, generate_public_portal
     from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS
-    from .production import MediaAssetLibrary, CameraInput, FFmpegStreamOutput
+    from .production import MediaAssetLibrary, CameraInput, CameraSwitcher, FFmpegStreamOutput
+    from .audio import AudioInputMixer
 
     root = data_directory()
     library = BibleLibrary(root / "studio.db")
@@ -374,6 +376,7 @@ def main():
     media_form.addRow(take_preview_button)
     graphics_layout.addWidget(media_box)
     camera_input = CameraInput()
+    camera_switcher = CameraSwitcher()
     media_library = MediaAssetLibrary(root / "media")
     media_timer = QTimer(window)
     media_timer.setInterval(33)
@@ -394,6 +397,7 @@ def main():
         nonlocal latest_media_image, program_media_live
         media_timer.stop()
         camera_input.close()
+        camera_switcher.close()
         latest_media_image = None
         program_media_live = False
         graphics_preview.set_media_image(None)
@@ -418,6 +422,7 @@ def main():
             return
         media_timer.stop()
         camera_input.close()
+        camera_switcher.close()
         if Path(path).suffix.lower() in MediaAssetLibrary.IMAGE_SUFFIXES:
             image = QImage(path)
             if image.isNull():
@@ -438,15 +443,21 @@ def main():
     def start_camera():
         try:
             media_choice.setCurrentIndex(0)
-            camera_input.open(int(camera_choice.currentData()))
+            available = camera_switcher.open_cameras(range(4))
+            camera_choice.blockSignals(True)
+            camera_choice.clear()
+            for index in available:
+                camera_choice.addItem("Camera " + str(index), index)
+            camera_choice.blockSignals(False)
+            camera_choice.setCurrentIndex(0)
             media_timer.start()
-            graphics_status.setText("Live camera input active.")
+            graphics_status.setText("Live cameras active: " + ", ".join(str(i) for i in available))
         except Exception as exc:
             QMessageBox.warning(window, "Camera unavailable", str(exc))
 
     def update_media_frame():
         nonlocal latest_media_image
-        frame = camera_input.read_frame()
+        frame = camera_switcher.read_frame() if camera_switcher.captures else camera_input.read_frame()
         if frame is None:
             return
         height, width, channels = frame.shape
@@ -470,9 +481,123 @@ def main():
     media_import.clicked.connect(import_media_asset)
     media_choice.currentIndexChanged.connect(select_media)
     camera_start.clicked.connect(start_camera)
+    camera_choice.currentIndexChanged.connect(
+        lambda: camera_switcher.select(camera_choice.currentData())
+        if camera_switcher.captures and camera_choice.currentData() is not None else None
+    )
     camera_stop.clicked.connect(clear_media)
     media_timer.timeout.connect(update_media_frame)
     refresh_media_choices()
+
+    # Multi-input microphone mixer. Audio monitoring is separate from RTMP
+    # until the synchronized audio/video encoder path is completed.
+    audio_box = QGroupBox("Audio Mixer — Microphone Inputs")
+    audio_layout = QFormLayout(audio_box)
+    audio_device_choice = QComboBox()
+    audio_refresh = QPushButton("REFRESH AUDIO DEVICES")
+    audio_add = QPushButton("ADD SELECTED INPUT")
+    audio_row = QHBoxLayout()
+    audio_row.addWidget(audio_device_choice)
+    audio_row.addWidget(audio_refresh)
+    audio_row.addWidget(audio_add)
+    audio_layout.addRow("Available input devices", audio_row)
+    audio_channel_choice = QComboBox()
+    audio_gain = QSlider(Qt.Orientation.Horizontal)
+    audio_gain.setRange(0, 400)
+    audio_gain.setValue(100)
+    audio_mute = QCheckBox("Mute selected input")
+    audio_start = QPushButton("START ALL INPUTS")
+    audio_stop = QPushButton("STOP ALL INPUTS")
+    audio_meter = QProgressBar()
+    audio_meter.setRange(0, 100)
+    audio_meter.setFormat("Input level %p%")
+    audio_layout.addRow("Mixer channel", audio_channel_choice)
+    audio_layout.addRow("Gain (0–400%)", audio_gain)
+    audio_layout.addRow("", audio_mute)
+    audio_layout.addRow("Peak meter", audio_meter)
+    audio_controls = QHBoxLayout()
+    audio_controls.addWidget(audio_start)
+    audio_controls.addWidget(audio_stop)
+    audio_layout.addRow(audio_controls)
+    audio_status = QLabel("Audio inputs stopped. Connect a microphone or audio interface.")
+    audio_layout.addRow(audio_status)
+    graphics_layout.addWidget(audio_box)
+    audio_mixer = AudioInputMixer()
+    audio_meter_timer = QTimer(window)
+    audio_meter_timer.setInterval(100)
+
+    def refresh_audio_devices():
+        audio_device_choice.clear()
+        try:
+            for device_index, device in enumerate(AudioInputMixer.list_input_devices()):
+                audio_device_choice.addItem(
+                    f"{device_index}: {device['name']} ({device['max_input_channels']} inputs)",
+                    device_index
+                )
+            audio_status.setText("Found " + str(audio_device_choice.count()) + " audio input devices.")
+        except Exception as exc:
+            audio_status.setText("Audio device scan failed: " + str(exc))
+
+    def add_audio_input():
+        device = audio_device_choice.currentData()
+        if device is None:
+            QMessageBox.information(window, "Audio input", "No audio input device is selected.")
+            return
+        name = "Input " + str(len(audio_mixer.inputs) + 1)
+        try:
+            audio_mixer.add_input(name, device=device)
+            audio_channel_choice.addItem(name, name)
+            audio_status.setText(name + " added to the mixer.")
+        except Exception as exc:
+            QMessageBox.warning(window, "Could not add audio input", str(exc))
+
+    def configure_audio_channel():
+        name = audio_channel_choice.currentData()
+        if name in audio_mixer.inputs:
+            audio_mixer.configure(name, gain=audio_gain.value() / 100.0,
+                                   muted=audio_mute.isChecked())
+
+    def load_audio_channel():
+        name = audio_channel_choice.currentData()
+        if name in audio_mixer.inputs:
+            channel = audio_mixer.inputs[name]
+            audio_gain.blockSignals(True)
+            audio_gain.setValue(int(channel.gain * 100))
+            audio_mute.setChecked(channel.muted)
+            audio_gain.blockSignals(False)
+
+    def update_audio_meter():
+        levels = audio_mixer.meters()
+        name = audio_channel_choice.currentData()
+        peak = levels.get(name, 0.0)
+        audio_meter.setValue(max(0, min(100, int(peak * 100))))
+
+    def start_audio_inputs():
+        try:
+            if not audio_mixer.inputs:
+                add_audio_input()
+            audio_mixer.start_all()
+            audio_meter_timer.start()
+            audio_status.setText("Microphone inputs running. Adjust gain and mute per channel.")
+        except Exception as exc:
+            audio_mixer.stop_all()
+            QMessageBox.warning(window, "Audio mixer could not start", str(exc))
+
+    def stop_audio_inputs():
+        audio_meter_timer.stop()
+        audio_mixer.stop_all()
+        audio_meter.setValue(0)
+        audio_status.setText("Audio inputs stopped.")
+
+    audio_refresh.clicked.connect(refresh_audio_devices)
+    audio_add.clicked.connect(add_audio_input)
+    audio_gain.valueChanged.connect(configure_audio_channel)
+    audio_mute.toggled.connect(configure_audio_channel)
+    audio_channel_choice.currentIndexChanged.connect(load_audio_channel)
+    audio_start.clicked.connect(start_audio_inputs)
+    audio_stop.clicked.connect(stop_audio_inputs)
+    audio_meter_timer.timeout.connect(update_audio_meter)
+    refresh_audio_devices()
 
     lyrics_box = QGroupBox("Lyrics / Text Overlay")
     lyrics_layout = QVBoxLayout(lyrics_box)
@@ -555,7 +680,7 @@ def main():
 
     stream_start.clicked.connect(start_stream)
     stream_stop.clicked.connect(stop_stream)
-    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), stream_timer.stop(), stream_output.stop()))
+    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), stream_timer.stop(), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all()))
 
     # Direct Bible-library connection: select a licensed local edition and send a verse.
     bible_box=QGroupBox("Bible Library → Live Broadcast")
