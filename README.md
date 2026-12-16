@@ -10,11 +10,11 @@ The recovery branch currently contains:
 - A media import window that copies image/video assets into the local K2VORA media library.
 - OpenCV simultaneous multi-camera capture (up to four detected devices) with operator-controlled camera switching and preview-to-program handoff.
 - Importable image/video media library, editable lyrics/text overlays and Bible verse-to-program output.
-- Multi-input microphone mixer primitives with per-input gain, mute, pan and peak metering.
+- Multi-input microphone mixer with per-input gain, mute, pan, peak metering and speaker monitoring.
 - An FFmpeg RTMP/RTMPS video-output path. The microphone mixer is not yet connected to the stream encoder; synchronized audio/video streaming remains a follow-on task.
 - Church profile setup, local public-portal/QR generation, and Windows CI packaging workflow.
 
-These are recovery-build capabilities, not a completed broadcast appliance. Synchronized audio/video streaming, live audio routing into the encoder, camera transition effects, remote portal hosting, public download hosting, production AI/translation providers, and a signed Windows installer/release still require implementation and acceptance testing. Streaming requires FFmpeg installed on the operator's computer and a valid RTMP/RTMPS destination.
+These are recovery-build capabilities, not a completed broadcast appliance. Synchronized audio/video streaming and live audio routing into the encoder, camera transition effects, remote portal hosting, public download hosting, production AI/translation providers, and a signed Windows installer/release still require implementation and acceptance testing. Streaming requires FFmpeg installed on the operator's computer and a valid RTMP/RTMPS destination.
 
 ## Start the recovery build
 
