@@ -28,7 +28,7 @@ class FakeInputStream:
     def start(self):
         if self.fail_start:
             raise RuntimeError("device busy")
-        self.callback(b"\\x01\\x00" * 1600, 1600, None, None)
+        self.callback(b"\x01\x00" * 1600, 1600, None, None)
     def stop(self): self.stopped = True
     def close(self): self.closed = True
 
