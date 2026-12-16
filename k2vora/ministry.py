@@ -98,7 +98,7 @@ class AudienceSettingsStore:
             return AudienceSettings()
         data = json.loads(self.path.read_text(encoding="utf-8"))
         return AudienceSettings(
-            mode=str(data.get("mode", AudienceSettings.mode)),
+            mode=str(data.get("mode", AudienceLanguageMode.NO_TRANSLATION.value)),
             source_language=str(data.get("source_language", "auto")),
         ).validate()
 
