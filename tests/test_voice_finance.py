@@ -1,0 +1,83 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from k2vora.voice import Transcript, transcribe_for_audience, OpenAIWhisperTranscriber
+from k2vora.finance import MinistryDatabase
+
+
+class FakeTranscriber:
+    def transcribe(self, audio_path, language="auto"):
+        return Transcript("For God so loved the world", "en", "fake")
+
+
+class FakeTranslator:
+    def __init__(self): self.calls = 0
+    def translate(self, text, language):
+        self.calls += 1
+        return {"lg": "Katonda yayagala nnyo ensi"}
+
+
+class VoiceTests(unittest.TestCase):
+    def test_single_language_never_calls_translation(self):
+        translator = FakeTranslator()
+        result = transcribe_for_audience(FakeTranscriber(), "unused", "auto",
+                                         "single_language", translator)
+        self.assertEqual(result["translations"], {})
+        self.assertEqual(translator.calls, 0)
+
+    def test_multilingual_calls_translation(self):
+        translator = FakeTranslator()
+        result = transcribe_for_audience(FakeTranscriber(), "unused", "auto",
+                                         "multilingual_translation", translator)
+        self.assertEqual(result["translations"]["lg"], "Katonda yayagala nnyo ensi")
+        self.assertEqual(translator.calls, 1)
+
+    def test_multilingual_requires_provider(self):
+        with self.assertRaises(RuntimeError):
+            transcribe_for_audience(FakeTranscriber(), "unused", mode="multilingual_translation")
+
+    def test_openai_provider_requires_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.wav"
+            path.write_bytes(b"audio")
+            with self.assertRaises(RuntimeError):
+                OpenAIWhisperTranscriber(api_key="").transcribe(path)
+
+
+class FinanceTests(unittest.TestCase):
+    def test_finance_records_income_expense_and_audit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = MinistryDatabase(Path(folder) / "ministry.sqlite")
+            income = db.record_transaction("income", "Offering", "1500.50", "UGX", "treasurer")
+            db.record_transaction("expense", "Transport", "250.25", "UGX", "treasurer")
+            summary = db.financial_summary("UGX")
+            self.assertEqual(summary["income_minor"], 150050)
+            self.assertEqual(summary["expense_minor"], 25025)
+            self.assertEqual(summary["balance_minor"], 125025)
+            with db.connect() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM finance_audit WHERE transaction_id=?",
+                                              (income,)).fetchone()[0], 1)
+
+    def test_members_departments_attendance_and_events(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = MinistryDatabase(Path(folder) / "ministry.sqlite")
+            member = db.add_member("Amina", "M-001")
+            department = db.add_department("Choir")
+            db.assign_member(member, department, "leader")
+            db.record_attendance("Amina", "Sunday service", member)
+            db.add_event("Youth conference", "2026-12-20T09:00:00Z")
+            with db.connect() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM member_departments").fetchone()[0], 1)
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM attendance").fetchone()[0], 1)
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM events").fetchone()[0], 1)
+
+    def test_amount_validation(self):
+        with self.assertRaises(ValueError):
+            MinistryDatabase.amount_to_minor("-2")
+        with self.assertRaises(ValueError):
+            MinistryDatabase.amount_to_minor("1.234")
+
+
+if __name__ == "__main__":
+    unittest.main()
