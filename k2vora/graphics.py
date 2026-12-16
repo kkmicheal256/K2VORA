@@ -72,8 +72,6 @@ def compose_camera_transition(old_image, new_image, mode="Fade", progress=1.0):
             painter.drawImage(0, 0, new_scaled)
         elif mode == "Soft reveal":
             radius = max(size.width(), size.height()) * progress * 0.8
-            painter.setClipPath(__import__("PySide6.QtGui", fromlist=["QPainterPath"]).QPainterPath())
-            from PySide6.QtGui import QPainterPath
             path = QPainterPath()
             path.addEllipse(size.width()/2-radius, size.height()/2-radius, radius*2, radius*2)
             painter.setClipPath(path)
