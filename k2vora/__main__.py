@@ -28,7 +28,7 @@ def main():
     from .bible_library import BibleLibrary
     from .ministry import ChurchProfile, ChurchProfileStore, AudienceLanguageMode
     from .public_portal import PortalSettings, PortalSettingsStore, generate_public_portal
-    from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS
+    from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS, compose_camera_transition
     from .production import MediaAssetLibrary, CameraInput, CameraSwitcher, FFmpegStreamOutput
     from .audio import AudioInputMixer
 
@@ -382,6 +382,10 @@ def main():
     media_timer.setInterval(33)
     latest_media_image = None
     program_media_live = False
+    camera_transition_from = None
+    camera_transition_progress = 1.0
+    camera_transition_timer = QTimer(window)
+    camera_transition_timer.setInterval(33)
 
     def refresh_media_choices():
         selected = media_choice.currentData()
@@ -400,6 +404,9 @@ def main():
         camera_switcher.close()
         latest_media_image = None
         program_media_live = False
+        camera_transition_timer.stop()
+        camera_transition_from = None
+        camera_transition_progress = 1.0
         graphics_preview.set_media_image(None)
         graphics_status.setText("Using built-in animated scene.")
 
@@ -467,7 +474,14 @@ def main():
         latest_media_image = image
         graphics_preview.set_media_image(image)
         if program_media_live:
-            output.canvas.set_media_image(image)
+            if camera_transition_progress < 1.0 and camera_transition_from is not None:
+                transition_mode = current_graphics_settings().transition
+                composed = compose_camera_transition(
+                    camera_transition_from, image, transition_mode, camera_transition_progress
+                )
+                output.canvas.set_media_image(composed)
+            else:
+                output.canvas.set_media_image(image)
 
     def take_preview_to_program():
         nonlocal program_media_live
@@ -483,10 +497,29 @@ def main():
     media_import.clicked.connect(import_media_asset)
     media_choice.currentIndexChanged.connect(select_media)
     camera_start.clicked.connect(start_camera)
-    camera_choice.currentIndexChanged.connect(
-        lambda: camera_switcher.select(camera_choice.currentData())
-        if camera_switcher.captures and camera_choice.currentData() is not None else None
-    )
+    def select_live_camera():
+        nonlocal camera_transition_from, camera_transition_progress
+        index = camera_choice.currentData()
+        if not camera_switcher.captures or index is None:
+            return
+        try:
+            camera_transition_from = output.canvas.media_image
+            camera_transition_progress = 0.0 if program_media_live and camera_transition_from is not None else 1.0
+            camera_switcher.select(index)
+            if camera_transition_progress < 1.0:
+                camera_transition_timer.start()
+        except Exception as exc:
+            QMessageBox.warning(window, "Camera switch failed", str(exc))
+
+    def advance_camera_transition():
+        nonlocal camera_transition_progress, camera_transition_from
+        camera_transition_progress = min(1.0, camera_transition_progress + 0.06)
+        if camera_transition_progress >= 1.0:
+            camera_transition_timer.stop()
+            camera_transition_from = None
+
+    camera_choice.currentIndexChanged.connect(select_live_camera)
+    camera_transition_timer.timeout.connect(advance_camera_transition)
     camera_stop.clicked.connect(clear_media)
     media_timer.timeout.connect(update_media_frame)
     refresh_media_choices()
@@ -722,7 +755,7 @@ def main():
 
     stream_start.clicked.connect(start_stream)
     stream_stop.clicked.connect(stop_stream)
-    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), stream_timer.stop(), stream_audio_timer.stop(), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all(), audio_mixer.stop_monitor()))
+    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), camera_transition_timer.stop(), stream_timer.stop(), stream_audio_timer.stop(), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all(), audio_mixer.stop_monitor()))
 
     # Direct Bible-library connection: select a licensed local edition and send a verse.
     bible_box=QGroupBox("Bible Library → Live Broadcast")
