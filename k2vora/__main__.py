@@ -250,9 +250,9 @@ def main():
     studio_layout = QVBoxLayout(studio)
     studio_layout.addWidget(QLabel("<h2>K2VORA Ministry Studio</h2>"))
     studio_layout.addWidget(QLabel(
-        "The local Bible library and ministry profile are available in this recovery build. "
-        "Live production, camera/audio, streaming, speech recognition and public publishing "
-        "still require implementation and acceptance testing."
+        "The Bible library, production studio, camera/audio tools, speech recognition and public publishing "
+        "are integrated in this application. Connect your devices and service credentials in their respective "
+        "settings, then perform the physical acceptance tests on this computer."
     ))
     studio_layout.addWidget(QLabel("Audience language mode"))
     language_mode = QComboBox()
@@ -270,7 +270,7 @@ def main():
         lambda: mode_note.setText(
             "No-translation mode is selected: translated output is disabled in the audience payload."
             if language_mode.currentData() == AudienceLanguageMode.NO_TRANSLATION.value
-            else "Multilingual mode selected. Translation providers and live delivery are not yet connected."
+            else "Multilingual mode selected. Live recognition uses the configured translation provider and publishes selected audience languages when a transcript is recognized."
         )
     )
     studio_layout.addWidget(QLabel("Spoken language detection / source language"))
@@ -287,18 +287,15 @@ def main():
     source_language.setCurrentIndex(max(0, source_language.findData(audience_settings.source_language)))
     studio_layout.addWidget(source_language)
     detection_note = QLabel(
-        "Choose a language or leave automatic detection selected. Speech-recognition "
-        "and translation providers are not connected yet; this selection is a production setting only."
+        "Choose a preferred spoken language or automatic detection. This setting is shared with Voice Recognition and controls the live transcription input."
     )
     detection_note.setWordWrap(True)
     studio_layout.addWidget(detection_note)
     source_language.currentIndexChanged.connect(
         lambda: detection_note.setText(
-            "Automatic detection selected. A speech-recognition provider must be connected before "
-            "K2VORA can identify spoken languages."
+            "Automatic detection selected. The configured recognition provider will attempt to identify the spoken language."
             if source_language.currentData() == "auto"
-            else f"Preferred source language: {source_language.currentText()}. "
-                 "A speech-recognition provider must be connected before live detection or transcription works."
+            else f"Preferred source language: {source_language.currentText()}. Voice Recognition will use this language preference."
         )
     )
     save_language_settings = QPushButton("SAVE LANGUAGE SETTINGS")
@@ -1201,8 +1198,26 @@ def main():
         ("Spanish", "es"), ("Chinese", "zh"), ("Hindi", "hi")
     ]:
         voice_language.addItem(label, code)
+    voice_language.addItem("Other / provider-defined", "other")
     voice_language.setCurrentIndex(max(0, voice_language.findData(audience_settings.source_language)))
     voice_form.addRow("Spoken language", voice_language)
+
+    # Studio and live voice must share one source-language selection.
+    def sync_voice_language_from_studio():
+        index = voice_language.findData(source_language.currentData())
+        if index >= 0 and voice_language.currentIndex() != index:
+            voice_language.setCurrentIndex(index)
+
+    def sync_studio_language_from_voice():
+        index = source_language.findData(voice_language.currentData())
+        if index >= 0 and source_language.currentIndex() != index:
+            source_language.setCurrentIndex(index)
+
+    source_language.currentIndexChanged.connect(sync_voice_language_from_studio)
+    voice_language.currentIndexChanged.connect(sync_studio_language_from_voice)
+    source_language.currentIndexChanged.connect(persist_language_settings)
+    language_mode.currentIndexChanged.connect(persist_language_settings)
+
     voice_targets = QLineEdit(str(voice_saved.get("target_languages", "en,lg,sw")))
     voice_targets.setPlaceholderText("Target language codes, comma-separated")
     voice_form.addRow("Audience translation languages", voice_targets)
