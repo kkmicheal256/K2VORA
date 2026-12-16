@@ -132,3 +132,46 @@ class FFmpegStreamOutput:
                 self.process.kill()
                 self.process.wait()
             self.process = None
+
+
+class CameraSwitcher:
+    """Keeps several physical cameras open and switches the active program source."""
+    def __init__(self):
+        self.captures = {}
+        self.active_index = None
+
+    def open_cameras(self, indices=(0, 1, 2, 3)):
+        self.close()
+        try:
+            import cv2
+        except ImportError as exc:
+            raise RuntimeError("OpenCV is not installed.") from exc
+        for index in indices:
+            capture = cv2.VideoCapture(int(index))
+            if capture.isOpened():
+                self.captures[int(index)] = capture
+            else:
+                capture.release()
+        if not self.captures:
+            raise RuntimeError("No camera could be opened. Check permissions and connections.")
+        self.active_index = next(iter(self.captures))
+        return list(self.captures)
+
+    def select(self, index):
+        index = int(index)
+        if index not in self.captures:
+            raise ValueError("That camera is not currently connected.")
+        self.active_index = index
+
+    def read_frame(self):
+        capture = self.captures.get(self.active_index)
+        if capture is None:
+            return None
+        ok, frame = capture.read()
+        return frame if ok else None
+
+    def close(self):
+        for capture in self.captures.values():
+            capture.release()
+        self.captures.clear()
+        self.active_index = None
