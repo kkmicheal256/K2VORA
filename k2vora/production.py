@@ -6,6 +6,7 @@ K2VORA's managed media folder. RTMP output uses an installed FFmpeg executable.
 from pathlib import Path
 import shutil
 import subprocess
+import shutil
 import time
 import socket
 import queue
@@ -83,7 +84,14 @@ class CameraInput:
 class FFmpegStreamOutput:
     """Pushes RGBA frames to an RTMP/RTMPS endpoint through FFmpeg stdin."""
     def __init__(self, ffmpeg="ffmpeg"):
-        self.ffmpeg = ffmpeg
+        self.ffmpeg = shutil.which(ffmpeg) or ffmpeg
+        if ffmpeg == "ffmpeg" and self.ffmpeg == "ffmpeg":
+            try:
+                import imageio_ffmpeg
+                self.ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+            except Exception:
+                # Keep the PATH fallback and provide a clear message when streaming starts.
+                pass
         self.process = None
         self.width = 0
         self.height = 0
