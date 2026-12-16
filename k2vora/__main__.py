@@ -24,11 +24,14 @@ def main():
 
     from .bible_library import BibleLibrary
     from .ministry import ChurchProfile, ChurchProfileStore, AudienceLanguageMode
+    from .public_portal import PortalSettings, PortalSettingsStore, generate_public_portal
 
     root = data_directory()
     library = BibleLibrary(root / "studio.db")
     profile_store = ChurchProfileStore(root / "church-profile.json")
     profile = profile_store.load()
+    portal_store = PortalSettingsStore(root / "portal-settings.json")
+    portal_settings = portal_store.load()
 
     app = QApplication(sys.argv)
     app.setApplicationName("K2VORA")
@@ -206,6 +209,41 @@ def main():
         )
     )
     tabs.addTab(studio, "Studio")
+
+    # Public portal and QR publishing workspace.
+    portal_page = QWidget()
+    portal_layout = QVBoxLayout(portal_page)
+    portal_layout.addWidget(QLabel("<h2>Public Ministry Portal & QR Publishing</h2>"))
+    portal_layout.addWidget(QLabel("Configure public HTTPS destinations, then generate a branded static portal and printable QR images. Generating files does not publish them online."))
+    portal_url = QLineEdit(portal_settings.public_portal_url)
+    portal_url.setPlaceholderText("https://your-ministry-domain.example")
+    download_url = QLineEdit(portal_settings.public_download_url)
+    download_url.setPlaceholderText("https://your-domain.example/download")
+    portal_layout.addWidget(QLabel("Public ministry portal HTTPS URL"))
+    portal_layout.addWidget(portal_url)
+    portal_layout.addWidget(QLabel("Public K2VORA download HTTPS URL"))
+    portal_layout.addWidget(download_url)
+    generate_button = QPushButton("GENERATE PORTAL + BOTH QR CODES")
+    portal_layout.addWidget(generate_button)
+    portal_result = QLabel("No portal package generated yet.")
+    portal_result.setWordWrap(True)
+    portal_layout.addWidget(portal_result)
+    portal_layout.addStretch(1)
+
+    def generate_portal_package():
+        try:
+            current = PortalSettings(portal_url.text().strip(), download_url.text().strip())
+            portal_store.save(current)
+            saved_profile = profile_store.load()
+            saved_profile.validate()
+            paths = generate_public_portal(saved_profile, current, root / "public_portal")
+            portal_result.setText("Generated in: " + str(root / "public_portal") + "\nPortal page: " + paths["portal_html"] + "\nPortal QR: " + paths["portal_qr"] + "\nDownload QR: " + paths["download_qr"] + "\nManifest: " + paths["manifest"] + "\n\nUpload the entire public_portal folder to an HTTPS host. QR codes point to the configured URLs; this app has not uploaded or hosted it.")
+            QMessageBox.information(window, "Portal files generated", "The ministry portal and two QR images have been generated locally. They are not public until you upload the folder to your HTTPS hosting service.")
+        except Exception as exc:
+            QMessageBox.warning(window, "Could not generate portal", str(exc))
+
+    generate_button.clicked.connect(generate_portal_package)
+    tabs.addTab(portal_page, "Public Portal & QR")
 
     window.setCentralWidget(tabs)
     if profile.church_name:
