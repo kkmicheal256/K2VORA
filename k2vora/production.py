@@ -277,8 +277,8 @@ class CameraSwitcher:
             raise ValueError("That camera is not currently connected.")
         self.active_index = index
 
-    def read_frame(self):
-        capture = self.captures.get(self.active_index)
+    def read_frame(self, index=None):
+        capture = self.captures.get(self.active_index if index is None else int(index))
         if capture is None:
             return None
         ok, frame = capture.read()
