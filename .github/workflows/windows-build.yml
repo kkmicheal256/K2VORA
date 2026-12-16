@@ -43,8 +43,14 @@ jobs:
       - name: Build Windows installer
         shell: pwsh
         run: |
-          $compiler = "$env:ProgramFiles(x86)\\Inno Setup 6\\ISCC.exe"
-          if (!(Test-Path $compiler)) { throw "Inno Setup compiler was not found: $compiler" }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\\ISCC.exe"
+          if (!(Test-Path $compiler)) {
+            $compiler = Join-Path ${env:ProgramFiles} "Inno Setup 6\\ISCC.exe"
+          }
+          if (!(Test-Path $compiler)) {
+            $compiler = Get-ChildItem "$env:ChocolateyInstall\\lib\\innosetup" -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (!$compiler -or !(Test-Path $compiler)) { throw "Inno Setup compiler was not found on this runner." }
           & $compiler installer/K2VORA.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
