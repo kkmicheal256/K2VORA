@@ -633,8 +633,8 @@ def main():
     media_timer.timeout.connect(update_media_frame)
     refresh_media_choices()
 
-    # Multi-input microphone mixer. Audio monitoring is separate from RTMP
-    # until the synchronized audio/video encoder path is completed.
+    # Multi-input microphone mixer. Started inputs feed both local monitoring
+    # and the integrated FFmpeg audio/video stream output.
     audio_box = QGroupBox("Audio Mixer — Microphone Inputs")
     audio_layout = QFormLayout(audio_box)
     audio_device_choice = QComboBox()
@@ -856,7 +856,7 @@ def main():
     stream_form = QFormLayout(stream_box)
     stream_url = QLineEdit()
     stream_url.setPlaceholderText("rtmp:// or rtmps:// stream URL and key")
-    stream_status = QLabel("Stopped. Install FFmpeg and add it to PATH to enable streaming.")
+    stream_status = QLabel("Stopped. K2VORA will use its packaged FFmpeg encoder when the stream starts.")
     stream_start = QPushButton("START STREAM")
     stream_stop = QPushButton("STOP STREAM")
     stream_row = QHBoxLayout()
