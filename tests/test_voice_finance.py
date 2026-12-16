@@ -55,7 +55,8 @@ class VoiceTests(unittest.TestCase):
         result = translator.translate("God loves the world", "en", ["lg", "sw"])
         self.assertIn("lg", result)
         self.assertIn("sw", result)
-\n    def test_openai_provider_requires_key(self):
+
+    def test_openai_provider_requires_key(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.wav"
             path.write_bytes(b"audio")
@@ -85,7 +86,7 @@ class FinanceTests(unittest.TestCase):
             db.assign_member(member, department, "leader")
             db.record_attendance("Amina", "Sunday service", member)
             db.add_event("Youth conference", "2026-12-20T09:00:00Z")
-            with db.connect() as conn:
+            with db.session() as conn:
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM member_departments").fetchone()[0], 1)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM attendance").fetchone()[0], 1)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM events").fetchone()[0], 1)
