@@ -11,7 +11,7 @@ AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\K2VORA
 DefaultGroupName=K2VORA
 UninstallDisplayIcon={app}\{#MyAppExeName}
-OutputDir=installer-output
+OutputDir=..\installer-output
 OutputBaseFilename=K2VORA-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
@@ -27,7 +27,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
 [Files]
-Source: "dist\K2VORA\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\K2VORA\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\K2VORA"; Filename: "{app}\{#MyAppExeName}"
