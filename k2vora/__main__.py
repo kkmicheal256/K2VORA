@@ -5,6 +5,7 @@ import threading
 import queue
 import wave
 import tempfile
+import csv
 from pathlib import Path
 
 
@@ -1531,6 +1532,8 @@ def main():
     finance_summary = QLabel("Income: — · Expenses: — · Balance: —")
     finance_layout.addLayout(finance_form)
     finance_layout.addWidget(finance_summary)
+    finance_export = QPushButton("EXPORT TRANSACTIONS TO CSV")
+    finance_layout.addWidget(finance_export)
     finance_table = QTableWidget(0, 7)
     finance_table.setHorizontalHeaderLabels(["ID", "Type", "Category", "Amount", "Currency", "Reference", "Date"])
     finance_table.horizontalHeader().setStretchLastSection(True)
@@ -1560,6 +1563,22 @@ def main():
             QMessageBox.warning(window, "Transaction not saved", str(exc))
     finance_add.clicked.connect(add_finance_ui)
     finance_currency.currentIndexChanged.connect(refresh_finance)
+    def export_finance_csv():
+        path, _ = QFileDialog.getSaveFileName(window, "Export finance transactions", "k2vora-transactions.csv", "CSV files (*.csv)")
+        if not path:
+            return
+        try:
+            rows = ministry_db.list_transactions(1000)
+            with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+                fields = ["id", "kind", "category", "amount_minor", "currency", "reference",
+                          "description", "occurred_at", "created_by", "created_at"]
+                writer = csv.DictWriter(handle, fieldnames=fields)
+                writer.writeheader()
+                writer.writerows(rows)
+            QMessageBox.information(window, "Export complete", f"Exported {len(rows)} transactions to {path}")
+        except Exception as exc:
+            QMessageBox.warning(window, "Export failed", str(exc))
+    finance_export.clicked.connect(export_finance_csv)
     admin_tabs.addTab(finance_page, "Finance")
 
     users_page = QWidget()
@@ -1597,6 +1616,25 @@ def main():
     admin_tabs.setTabEnabled(admin_tabs.indexOf(users_page), auth_user["role"] == "admin")
     refresh_users()
     admin_layout.addWidget(admin_tabs, 1)
+    backup_box = QHBoxLayout()
+    backup_button = QPushButton("CREATE FULL K2VORA BACKUP")
+    backup_status = QLabel("Backup includes ministry database, settings, imported Bible library and local portal files.")
+    backup_box.addWidget(backup_button)
+    backup_box.addWidget(backup_status, 1)
+    admin_layout.addLayout(backup_box)
+    def create_full_backup():
+        from .backup import create_backup
+        suggested = str(root / "K2VORA-backup.zip")
+        path, _ = QFileDialog.getSaveFileName(window, "Create K2VORA backup", suggested, "ZIP archive (*.zip)")
+        if not path:
+            return
+        try:
+            create_backup(root, path)
+            backup_status.setText("Backup created: " + path)
+            QMessageBox.information(window, "Backup complete", "Your K2VORA data backup has been created.")
+        except Exception as exc:
+            QMessageBox.warning(window, "Backup failed", str(exc))
+    backup_button.clicked.connect(create_full_backup)
     tabs.addTab(admin_page, "Administration & Finance")
     refresh_members()
     refresh_departments()
