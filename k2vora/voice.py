@@ -266,9 +266,25 @@ class OpenAITextTranslator:
 
 
 def detect_bible_reference(text: str) -> tuple[str, int, int] | None:
-    """Detect common spoken/transcribed numeric references such as John 3:16."""
+    """Detect common Bible-book names with numeric chapter:verse references."""
     import re
-    match = re.search(r"\b((?:[1-3]\s*)?[A-Za-z][A-Za-z ]{1,24}?)\s+(\d{1,3})\s*[:.]\s*(\d{1,3})\b", text)
+    books = [
+        "Song of Solomon", "1 Thessalonians", "2 Thessalonians", "1 Corinthians",
+        "2 Corinthians", "1 Chronicles", "2 Chronicles", "1 Samuel", "2 Samuel",
+        "1 Kings", "2 Kings", "1 Timothy", "2 Timothy", "1 Peter", "2 Peter",
+        "1 John", "2 John", "3 John", "1 Samuel", "2 Samuel", "Deuteronomy",
+        "Lamentations", "Ecclesiastes", "Philippians", "Colossians", "Revelation",
+        "Nehemiah", "Zechariah", "Zephaniah", "Habakkuk", "Malachi", "Obadiah",
+        "Philemon", "Ephesians", "Galatians", "Jeremiah", "Ezekiel", "Leviticus",
+        "Numbers", "Proverbs", "Song of Songs", "Genesis", "Exodus", "Joshua",
+        "Judges", "Ruth", "Ezra", "Esther", "Job", "Psalms", "Psalm", "Isaiah",
+        "Daniel", "Hosea", "Joel", "Amos", "Jonah", "Micah", "Nahum", "Haggai",
+        "Matthew", "Mark", "Luke", "John", "Acts", "Romans", "Hebrews", "James",
+        "Jude", "Revelation", "Titus", "Luke"
+    ]
+    alternatives = "|".join(re.escape(book) for book in sorted(set(books), key=len, reverse=True))
+    match = re.search(r"\b(" + alternatives + r")\s+(\d{1,3})\s*[:.]\s*(\d{1,3})\b",
+                      text, flags=re.IGNORECASE)
     if not match:
         return None
-    return match.group(1).strip(), int(match.group(2)), int(match.group(3))
+    return match.group(1).title(), int(match.group(2)), int(match.group(3))
