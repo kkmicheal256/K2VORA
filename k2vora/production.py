@@ -7,6 +7,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+import socket
+import queue
+import threading
 
 class MediaAssetLibrary:
     """Copies user-selected graphics/video into a managed, persistent folder."""
@@ -84,6 +87,10 @@ class FFmpegStreamOutput:
         self.process = None
         self.width = 0
         self.height = 0
+        self._audio_queue = None
+        self._audio_thread = None
+        self._audio_stop = threading.Event()
+        self._audio_socket = None
 
     @property
     def running(self):
@@ -110,6 +117,96 @@ class FFmpegStreamOutput:
             raise RuntimeError("FFmpeg was not found. Install FFmpeg and add it to PATH.") from exc
         return True
 
+
+    def start_av(self, url, width, height, fps=25, bitrate="4500k", samplerate=48000, audio_channels=2):
+        """Start raw-video plus PCM-audio RTMP muxing through FFmpeg."""
+        if not url.startswith(("rtmp://", "rtmps://")):
+            raise ValueError("Stream destination must begin with rtmp:// or rtmps://.")
+        self.stop()
+        self.width, self.height = int(width), int(height)
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        audio_url = f"tcp://127.0.0.1:{port}?listen=1"
+        command = [
+            self.ffmpeg, "-hide_banner", "-loglevel", "error",
+            "-thread_queue_size", "512",
+            "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{self.width}x{self.height}",
+            "-r", str(int(fps)), "-i", "-",
+            "-thread_queue_size", "512", "-f", "f32le", "-ar", str(int(samplerate)),
+            "-ac", str(int(audio_channels)), "-i", audio_url,
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
+            "-pix_fmt", "yuv420p", "-b:v", bitrate,
+            "-c:a", "aac", "-b:a", "160k", "-ar", str(int(samplerate)),
+            "-f", "flv", url,
+        ]
+        try:
+            self.process = subprocess.Popen(command, stdin=subprocess.PIPE,
+                                             stdout=subprocess.DEVNULL,
+                                             stderr=subprocess.DEVNULL, bufsize=0)
+        except FileNotFoundError as exc:
+            self.process = None
+            raise RuntimeError("FFmpeg was not found. Install FFmpeg and add it to PATH.") from exc
+        self._audio_queue = queue.Queue(maxsize=100)
+        self._audio_stop.clear()
+        self._audio_thread = threading.Thread(target=self._send_audio, args=(port,),
+                                               daemon=True, name="K2VORA-FFmpeg-audio")
+        self._audio_thread.start()
+        return True
+
+    def _send_audio(self, port):
+        connection = None
+        deadline = time.monotonic() + 15
+        while not self._audio_stop.is_set() and time.monotonic() < deadline:
+            try:
+                connection = socket.create_connection(("127.0.0.1", port), timeout=0.5)
+                connection.settimeout(1.0)
+                self._audio_socket = connection
+                break
+            except OSError:
+                if self.process is None or self.process.poll() is not None:
+                    return
+                time.sleep(0.1)
+        if connection is None:
+            return
+        try:
+            while not self._audio_stop.is_set():
+                try:
+                    chunk = self._audio_queue.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                if chunk is None:
+                    break
+                connection.sendall(chunk)
+        except OSError:
+            pass
+        finally:
+            try:
+                connection.close()
+            except OSError:
+                pass
+            self._audio_socket = None
+
+    def write_audio(self, pcm_bytes):
+        """Queue interleaved float32 PCM bytes for the active A/V stream."""
+        if not self.running or self._audio_queue is None:
+            raise RuntimeError("Audio/video streaming is not running.")
+        if not pcm_bytes:
+            return
+        try:
+            self._audio_queue.put_nowait(bytes(pcm_bytes))
+        except queue.Full:
+            try:
+                self._audio_queue.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._audio_queue.put_nowait(bytes(pcm_bytes))
+            except queue.Full:
+                pass
+
     def write_frame(self, rgba_bytes):
         if not self.running:
             raise RuntimeError("Streaming process is not running.")
@@ -123,6 +220,23 @@ class FFmpegStreamOutput:
             raise RuntimeError(f"FFmpeg stream stopped (exit code {code}).") from exc
 
     def stop(self):
+        self._audio_stop.set()
+        if self._audio_queue is not None:
+            try:
+                self._audio_queue.put_nowait(None)
+            except queue.Full:
+                pass
+        if self._audio_socket is not None:
+            try:
+                self._audio_socket.shutdown(socket.SHUT_RDWR)
+                self._audio_socket.close()
+            except OSError:
+                pass
+            self._audio_socket = None
+        if self._audio_thread is not None and self._audio_thread is not threading.current_thread():
+            self._audio_thread.join(timeout=1.5)
+        self._audio_thread = None
+        self._audio_queue = None
         if self.process is not None:
             try:
                 if self.process.stdin:
