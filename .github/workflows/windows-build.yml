@@ -37,7 +37,7 @@ jobs:
       - name: Build application folder
         run: |
           pip install pyinstaller
-          pyinstaller --noconfirm --clean --windowed --onedir --name K2VORA --collect-all PySide6 --collect-all faster_whisper --collect-all ctranslate2 --collect-all paramiko --collect-all cryptography --collect-all vosk --collect-all pyttsx3 --collect-all keyring --collect-all qrcode --collect-all cv2 tools/k2vora_entry.py
+          pyinstaller --noconfirm --clean --windowed --onedir --name K2VORA --collect-all PySide6 --collect-all faster_whisper --collect-all ctranslate2 --collect-all paramiko --collect-all cryptography --collect-all vosk --collect-all pyttsx3 --collect-all keyring --collect-all qrcode --collect-all cv2 --collect-all imageio_ffmpeg tools/k2vora_entry.py
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
       - name: Build Windows installer
