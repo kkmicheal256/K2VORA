@@ -71,7 +71,7 @@ class OpenAIWhisperTranscriber:
             raise FileNotFoundError(path)
         boundary = "K2VORA" + uuid.uuid4().hex
         fields = [("model", self.model), ("response_format", "verbose_json")]
-        if language and language != "auto":
+        if language and language != "auto" and len(language) == 2:
             fields.append(("language", language))
         body = bytearray()
         for name, value in fields:
@@ -143,7 +143,7 @@ class FasterWhisperTranscriber:
             raise RuntimeError("Install faster-whisper to use the offline Whisper provider.") from exc
         if self._model is None:
             self._model = WhisperModel(self.model_size, device=self.device, compute_type=self.compute_type)
-        lang = None if language == "auto" else language
+        lang = None if language == "auto" or len(language) != 2 else language
         segments, info = self._model.transcribe(str(audio_path), language=lang, vad_filter=True)
         collected = tuple({"start": s.start, "end": s.end, "text": s.text.strip()} for s in segments)
         text = " ".join(s["text"] for s in collected).strip()
