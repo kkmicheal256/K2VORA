@@ -721,9 +721,10 @@ def main():
             stream_audio_timer.stop()
             return
         try:
-            mixed = audio_mixer.mix_latest(consume=True)
-            if mixed.size:
-                stream_output.write_audio(mixed.astype("float32", copy=False).tobytes())
+            # 20 ms at the configured sample rate: always advance the raw
+            # FFmpeg audio clock, padding gaps with silence instead of stalling.
+            mixed = audio_mixer.stream_block(max(1, audio_mixer.samplerate // 50))
+            stream_output.write_audio(mixed.astype("float32", copy=False).tobytes())
         except Exception as exc:
             stream_audio_timer.stop()
             stream_status.setText("Audio stream error: " + str(exc))
