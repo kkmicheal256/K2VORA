@@ -102,8 +102,8 @@ class FinanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             db = MinistryDatabase(Path(folder) / "ministry.sqlite")
             with self.assertRaises(ValueError):
-                db.record_transaction("income", "Offering", "100.50", "USD", "treasurer")
-            db.record_transaction("income", "Offering", "100", "USD", "treasurer")
+                db.record_transaction("income", "Offering", "100.50", "UGX", "treasurer")
+            db.record_transaction("income", "Offering", "100", "UGX", "treasurer")
 
     def test_members_departments_attendance_and_events(self):
         with tempfile.TemporaryDirectory() as folder:
