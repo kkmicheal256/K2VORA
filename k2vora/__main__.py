@@ -1029,9 +1029,11 @@ def main():
     sftp_form.addRow("Private key (optional)", sftp_key_row)
     sftp_form.addRow("Remote website folder", sftp_remote)
     sftp_upload = QPushButton("UPLOAD PORTAL + LIVE VIEWER")
+    sftp_auto_sync = QCheckBox("Automatically synchronize each new live transcript")
     sftp_status = QLabel("Add this server's SSH host key to your Windows .ssh/known_hosts file before connecting.")
     sftp_status.setWordWrap(True)
     sftp_form.addRow(sftp_upload)
+    sftp_form.addRow(sftp_auto_sync)
     sftp_form.addRow(sftp_status)
     portal_layout.addWidget(sftp_box)
     def choose_sftp_key():
@@ -1173,6 +1175,7 @@ def main():
     voice_chunks = []
     voice_busy = [False]
     voice_results = queue.Queue()
+    sftp_sync_results = queue.Queue()
     voice_transcriber = [None]
     voice_temp_files = []
     voice_last_language = [str(voice_language.currentData() or "auto")]
@@ -1336,8 +1339,48 @@ def main():
                                                  voice_last_language[0], mode, translations)
                     except Exception as exc:
                         voice_status.setText("Transcript recognized; audience publish failed: " + str(exc))
+                    if sftp_auto_sync.isChecked():
+                        host = sftp_host.text().strip()
+                        username = sftp_username.text().strip()
+                        password = sftp_password.text()
+                        key_name = f"{host}:{sftp_port.value()}:{username}"
+                        if password:
+                            try:
+                                import keyring
+                                keyring.set_password("K2VORA-SFTP", key_name, password)
+                                sftp_password.clear()
+                            except Exception:
+                                pass
+                        if not password:
+                            try:
+                                import keyring
+                                password = keyring.get_password("K2VORA-SFTP", key_name) or ""
+                            except Exception:
+                                password = ""
+                        key_file = sftp_key.text().strip() or None
+                        remote_folder = sftp_remote.text().strip()
+                        def sync_live_file():
+                            try:
+                                from .remote_publish import publish_file_sftp
+                                destination = publish_file_sftp(
+                                    root / "public_portal" / "audience-live.json", host, username,
+                                    remote_folder, port=sftp_port.value(), password=password,
+                                    key_filename=key_file
+                                )
+                                sftp_sync_results.put(("ok", destination))
+                            except Exception as sync_error:
+                                sftp_sync_results.put(("error", str(sync_error)))
+                        threading.Thread(target=sync_live_file, daemon=True, name="K2VORA-LiveSFTPSync").start()
                 else:
                     voice_status.setText("Recognition error: " + str(payload))
+        except queue.Empty:
+            pass
+        try:
+            sync_kind, sync_message = sftp_sync_results.get_nowait()
+            if sync_kind == "ok":
+                voice_status.setText("Live audience file synchronized to " + sync_message)
+            else:
+                voice_status.setText("Live SFTP synchronization failed: " + sync_message)
         except queue.Empty:
             pass
 
