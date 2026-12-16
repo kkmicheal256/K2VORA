@@ -1,6 +1,7 @@
 """SQLite-backed Bible library with USFM/SFM, JSON, CSV and ZIP import."""
 from __future__ import annotations
 import csv, json, re, sqlite3, zipfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Iterator
@@ -62,10 +63,19 @@ class BibleLibrary:
               text TEXT NOT NULL, PRIMARY KEY(edition_id,book,chapter,verse));
             CREATE INDEX IF NOT EXISTS verse_lookup ON verses(edition_id,book,chapter,verse);
             """)
+    @contextmanager
     def connect(self):
+        """Yield a connection and always close it (SQLite context managers do not close)."""
         db = sqlite3.connect(self.database)
-        db.execute("PRAGMA foreign_keys=ON")
-        return db
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
     def editions(self):
         with self.connect() as db:
             return db.execute("SELECT e.id,e.name,e.language,e.source,e.licence,COUNT(v.verse) FROM editions e LEFT JOIN verses v ON v.edition_id=e.id GROUP BY e.id ORDER BY e.name").fetchall()
