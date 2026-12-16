@@ -2,7 +2,7 @@ import unittest
 import numpy as np
 import queue
 from k2vora.production import FFmpegStreamOutput
-from k2vora.audio import AudioInputMixer
+from k2vora.audio import AudioInputMixer, AudioStreamClock
 
 class AudioMixerTests(unittest.TestCase):
     def test_channel_gain_mute_and_pan_bounds(self):
@@ -65,6 +65,37 @@ class AudioMixerTests(unittest.TestCase):
         second=mixer.stream_block(480)
         self.assertTrue(np.allclose(second[:160],0.4))
         self.assertTrue(np.allclose(second[160:],0.0))
+
+    def test_audio_stream_clock_emits_fixed_blocks_and_stops(self):
+        import threading
+        mixer=AudioInputMixer(samplerate=1000,channels=2)
+        received=[]
+        reached=threading.Event()
+        def write(block):
+            received.append(block.copy())
+            if len(received) >= 3:
+                reached.set()
+        clock=AudioStreamClock(mixer,write,interval=0.01)
+        clock.start()
+        self.assertTrue(reached.wait(1.0))
+        clock.stop()
+        self.assertFalse(clock.running)
+        self.assertGreaterEqual(len(received),3)
+        self.assertTrue(all(block.shape == (10,2) for block in received))
+
+    def test_audio_stream_clock_stops_on_writer_error(self):
+        mixer=AudioInputMixer(samplerate=1000,channels=2)
+        def fail(_block):
+            raise RuntimeError("writer unavailable")
+        clock=AudioStreamClock(mixer,fail,interval=0.01)
+        clock.start()
+        for _ in range(100):
+            if clock.last_error is not None:
+                break
+            import time
+            time.sleep(0.005)
+        clock.stop()
+        self.assertIsInstance(clock.last_error,RuntimeError)
 
     def test_ffmpeg_audio_queue_accepts_pcm_without_blocking(self):
         class RunningProcess:
