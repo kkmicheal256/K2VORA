@@ -4,6 +4,7 @@ Uses sounddevice lazily so the library and tests work without audio hardware.
 Provides per-input gain/mute/pan controls and a mixed PCM monitor buffer.
 """
 from dataclasses import dataclass, field
+from collections import deque
 import threading
 import numpy as np
 
@@ -18,6 +19,7 @@ class AudioChannel:
     peak: float = 0.0
     stream: object = None
     latest: object = None
+    pending: object = field(default_factory=deque)
 
 
 class AudioInputMixer:
@@ -78,7 +80,9 @@ class AudioInputMixer:
                     right = (1.0 + min(0.0, channel.pan))
                     data[:, 0] *= left
                     data[:, 1] *= right
-                channel.latest = np.clip(data, -1.0, 1.0)
+                processed = np.clip(data, -1.0, 1.0)
+                channel.latest = processed
+                channel.pending.append(processed.copy())
         channel.stream = sd.InputStream(device=channel.device,
                                         samplerate=self.samplerate,
                                         channels=1, dtype="float32",
@@ -103,6 +107,8 @@ class AudioInputMixer:
             channel.stream.close()
             channel.stream = None
         channel.latest = None
+        with self._lock:
+            channel.pending.clear()
         channel.peak = 0.0
 
     def stop_all(self):
@@ -131,18 +137,40 @@ class AudioInputMixer:
             return np.clip(mixed, -1.0, 1.0)
 
     def stream_block(self, frame_count):
-        """Return one fixed-duration PCM block; pad missing capture with silence.
+        """Mix exactly one output block from queued capture data.
 
-        This keeps the raw FFmpeg audio input advancing even when a microphone
-        callback has not delivered a fresh block during this mixer tick.
+        Capture callbacks can arrive in smaller chunks than the stream clock.
+        Keep those chunks in FIFO order rather than overwriting them; pad only
+        when a device has not supplied enough samples for this output interval.
         """
         frame_count = max(1, int(frame_count))
-        mixed = self.mix_latest(consume=True)
-        block = np.zeros((frame_count, self.channels), dtype=np.float32)
-        if mixed.size:
-            count = min(frame_count, mixed.shape[0])
-            block[:count, :min(self.channels, mixed.shape[1])] = mixed[:count, :self.channels]
-        return block
+        mixed = np.zeros((frame_count, self.channels), dtype=np.float32)
+        with self._lock:
+            for channel in self.inputs.values():
+                if channel.muted:
+                    channel.pending.clear()
+                    channel.latest = None
+                    continue
+                remaining = frame_count
+                offset = 0
+                # The latest field remains a fallback for callers/tests that
+                # provide a block directly rather than through a device callback.
+                if not channel.pending and channel.latest is not None:
+                    channel.pending.append(channel.latest)
+                    channel.latest = None
+                while remaining > 0 and channel.pending:
+                    data = channel.pending.popleft()
+                    take = min(remaining, data.shape[0])
+                    if data.ndim == 1:
+                        data = data[:, None]
+                    width = min(self.channels, data.shape[1])
+                    mixed[offset:offset + take, :width] += data[:take, :width]
+                    offset += take
+                    remaining -= take
+                    if take < data.shape[0]:
+                        channel.pending.appendleft(data[take:].copy())
+                # Any unfilled samples remain silence for this channel.
+        return np.clip(mixed, -1.0, 1.0)
 
     def start_monitor(self, device=None):
         """Play the mixed microphone signal to a selected/default output device."""
