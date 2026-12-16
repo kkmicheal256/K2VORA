@@ -91,6 +91,11 @@ class FFmpegStreamOutput:
         self._audio_thread = None
         self._audio_stop = threading.Event()
         self._audio_socket = None
+        self.audio_channels = 2
+        self.samplerate = 48000
+        self.audio_chunks_dropped = 0
+        self.audio_chunks_sent = 0
+        self.audio_queue_high_water = 0
 
     @property
     def running(self):
@@ -124,6 +129,13 @@ class FFmpegStreamOutput:
             raise ValueError("Stream destination must begin with rtmp:// or rtmps://.")
         self.stop()
         self.width, self.height = int(width), int(height)
+        self.samplerate = int(samplerate)
+        self.audio_channels = int(audio_channels)
+        if self.samplerate <= 0 or self.audio_channels <= 0:
+            raise ValueError("Audio sample rate and channel count must be positive.")
+        self.audio_chunks_dropped = 0
+        self.audio_chunks_sent = 0
+        self.audio_queue_high_water = 0
         probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -180,6 +192,7 @@ class FFmpegStreamOutput:
                 if chunk is None:
                     break
                 connection.sendall(chunk)
+                self.audio_chunks_sent += 1
         except OSError:
             pass
         finally:
@@ -195,17 +208,24 @@ class FFmpegStreamOutput:
             raise RuntimeError("Audio/video streaming is not running.")
         if not pcm_bytes:
             return
+        frame_bytes = self.audio_channels * 4
+        if len(pcm_bytes) % frame_bytes:
+            raise ValueError("PCM audio must contain complete interleaved float32 frames.")
         try:
             self._audio_queue.put_nowait(bytes(pcm_bytes))
+            self.audio_queue_high_water = max(self.audio_queue_high_water, self._audio_queue.qsize())
         except queue.Full:
             try:
                 self._audio_queue.get_nowait()
             except queue.Empty:
                 pass
+            else:
+                self.audio_chunks_dropped += 1
             try:
                 self._audio_queue.put_nowait(bytes(pcm_bytes))
+                self.audio_queue_high_water = max(self.audio_queue_high_water, self._audio_queue.qsize())
             except queue.Full:
-                pass
+                self.audio_chunks_dropped += 1
 
     def write_frame(self, rgba_bytes):
         if not self.running:
