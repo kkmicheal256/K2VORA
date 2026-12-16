@@ -5,13 +5,15 @@
 ## Current recovery build
 
 The recovery branch currently contains:
-- A Python package and PySide6 desktop entry point.
-- A local SQLite Bible library.
-- Import support for licensed USFM/SFM, ZIP-of-USFM, JSON and CSV files.
-- Bible text search and passage retrieval.
-- Initial unit tests and a Windows CI build workflow.
+- A PySide6 desktop entry point and local SQLite Bible library with licensed USFM/SFM, ZIP, JSON and CSV import, search and passage retrieval.
+- Procedurally generated animated graphics scenes, editable text/layout templates, transitions and a separate program-output window.
+- A media import window that copies image/video assets into the local K2VORA media library.
+- OpenCV camera and local video-file input, with operator-controlled preview-to-program handoff.
+- Editable lyrics/text overlays and Bible verse-to-program output.
+- An FFmpeg RTMP/RTMPS video-output path (video only; no audio mix yet).
+- Church profile setup, local public-portal/QR generation, and Windows CI packaging workflow.
 
-The camera/live-production system, graphics and lyrics workspaces, audio mixer, speech recognition, translation, AI sermon tools, public portal, remote video hosting and installer publishing have **not yet been recovered into the source tree**. Do not rely on the historical feature descriptions below for this branch until each feature has been restored and tested.
+These are recovery-build capabilities, not a completed broadcast appliance. Audio mixing, live audio capture, camera switching/fades between multiple sources, remote portal hosting, public download hosting, production AI/translation providers, and a signed Windows installer/release still require implementation and acceptance testing. Streaming requires FFmpeg installed on the operator's computer and a valid RTMP/RTMPS destination.
 
 ## Start the recovery build
 
