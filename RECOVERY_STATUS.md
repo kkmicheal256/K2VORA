@@ -4,18 +4,18 @@
 Work is staged on the recovery branch so the existing main branch remains untouched until reviewed.
 
 ## Recovered in this step
-- Recreated a Python package entry point.
-- Added a local SQLite Bible library with edition metadata and verse storage.
-- Added USFM/SFM text, ZIP-of-USFM, JSON and CSV import paths.
-- Added text search and passage retrieval methods.
-- Added a starter PySide6 desktop window exposing Bible import and search.
-- Added focused unit tests for parsing, importing and searching.
+- Python package and PySide6 desktop entry point.
+- Local SQLite Bible library with edition metadata and verse storage.
+- USFM/SFM text, ZIP-of-USFM, JSON and CSV import paths; Bible text search and passage retrieval.
+- Generic, customer-configurable church profile storage with atomic local writes.
+- Explicit audience language modes: single-language mode suppresses translation payloads; multilingual mode carries only supplied translations.
+- Focused unit tests, Windows CI compile/test/Qt smoke checks and a PyInstaller development build job.
 
 ## Not yet recovered or verified
-The existing repository does not contain the historical application modules, Bible archives, assets, or tests referenced by its documentation. This step does not recreate live camera/audio mixing, streaming, translation engines, public remote video, social OAuth, or a signed Windows installer.
+Live camera/audio production, graphics and lyrics workspaces, speech recognition, translation providers, AI sermon analysis, public portal hosting, public remote video, OAuth integrations and a signed Windows installer are not yet present in this recovered source. The church profile and language-mode foundations are not yet connected to the full historical operator interface.
 
 ## Rights
-The application imports user-supplied Bible files. Operators must verify permission to import, store and display each edition. No copyrighted Bible text is downloaded or bundled by this recovery step.
+The application imports Bible files supplied by the operator. Verify permission to import, store and display each edition. No copyrighted Bible text is downloaded or bundled by this recovery step.
 
 ## Validation
-Run python -m unittest discover -s tests -v from the repository root after installing requirements. Run the GUI on Windows for a separate interactive acceptance test.
+The Windows GitHub Actions workflow is running on this branch. Its final result must be checked before describing the build as passing. Run python -m unittest discover -s tests -v locally for an additional check.
