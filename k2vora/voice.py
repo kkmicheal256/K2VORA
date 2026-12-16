@@ -25,6 +25,23 @@ class VoiceProvider(str, Enum):
     FASTER_WHISPER = "faster_whisper"
 
 
+# Whisper's multilingual tokenizer does not contain every language offered in
+# K2VORA's manual selector (for example Luganda, Runyankole, Acholi and Ateso).
+# Unsupported hints are omitted so the model can attempt automatic detection
+# instead of rejecting the entire microphone segment.
+WHISPER_LANGUAGE_CODES = frozenset("""
+af am ar as az ba be bg bn bo br bs ca cs cy da de el en es et eu fa fi fo fr
+gl gu ha haw he hi hr ht hu hy id is it ja jw ka kk km kn ko la lb ln lo lt
+lv mg mi mk ml mn mr ms mt my ne nl nn no oc pa pl ps pt ro ru sa sd si sk sl
+sn so sq sr su sv sw ta te tg th tk tl tr tt uk ur uz vi yi yo zh
+""".split())
+
+
+def whisper_language_hint(language: str | None) -> str | None:
+    code = (language or "auto").strip().lower()
+    return code if code in WHISPER_LANGUAGE_CODES else None
+
+
 @dataclass(frozen=True)
 class Transcript:
     text: str
@@ -71,8 +88,9 @@ class OpenAIWhisperTranscriber:
             raise FileNotFoundError(path)
         boundary = "K2VORA" + uuid.uuid4().hex
         fields = [("model", self.model), ("response_format", "verbose_json")]
-        if language and language != "auto" and len(language) == 2:
-            fields.append(("language", language))
+        language_hint = whisper_language_hint(language)
+        if language_hint:
+            fields.append(("language", language_hint))
         body = bytearray()
         for name, value in fields:
             body.extend((f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").encode())
@@ -143,7 +161,7 @@ class FasterWhisperTranscriber:
             raise RuntimeError("Install faster-whisper to use the offline Whisper provider.") from exc
         if self._model is None:
             self._model = WhisperModel(self.model_size, device=self.device, compute_type=self.compute_type)
-        lang = None if language == "auto" or len(language) != 2 else language
+        lang = whisper_language_hint(language)
         segments, info = self._model.transcribe(str(audio_path), language=lang, vad_filter=True)
         collected = tuple({"start": s.start, "end": s.end, "text": s.text.strip()} for s in segments)
         text = " ".join(s["text"] for s in collected).strip()
