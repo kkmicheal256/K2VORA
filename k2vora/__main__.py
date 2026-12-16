@@ -6,6 +6,7 @@ import queue
 import wave
 import tempfile
 import csv
+from urllib.parse import quote
 from pathlib import Path
 
 
@@ -1701,6 +1702,44 @@ def main():
     refresh_events()
     refresh_finance()
 
+    # Embedded online Bible reader. Copyrighted editions are displayed by their licensed publisher;
+    # K2VORA does not download or bundle the publisher's text.
+    online_bible_page = QWidget()
+    online_bible_layout = QVBoxLayout(online_bible_page)
+    online_bible_layout.addWidget(QLabel("<h2>Bible Gateway Reader</h2>"))
+    online_bible_layout.addWidget(QLabel("Read online Bible editions inside K2VORA. Availability and access are controlled by the publisher."))
+    online_bible_controls = QHBoxLayout()
+    online_bible_query = QLineEdit("John 3:16")
+    online_bible_query.setPlaceholderText("Passage or reference, e.g. John 3:16")
+    online_bible_version = QComboBox()
+    online_bible_version.addItems(["NIV", "ESV", "KJV", "NKJV", "NLT", "NASB", "CSB", "AMP", "MSG", "NRSVUE"])
+    online_bible_open = QPushButton("OPEN PASSAGE")
+    online_bible_controls.addWidget(online_bible_query, 1)
+    online_bible_controls.addWidget(online_bible_version)
+    online_bible_controls.addWidget(online_bible_open)
+    online_bible_layout.addLayout(online_bible_controls)
+    try:
+        from PySide6.QtWebEngineWidgets import QWebEngineView
+        from PySide6.QtCore import QUrl
+        online_bible_view = QWebEngineView()
+        online_bible_layout.addWidget(online_bible_view, 1)
+        def open_online_bible():
+            passage = quote(online_bible_query.text().strip())
+            version = quote(online_bible_version.currentText())
+            if not passage:
+                return
+            online_bible_view.setUrl(QUrl(
+                f"https://www.biblegateway.com/passage/?search={passage}&version={version}"
+            ))
+        online_bible_open.clicked.connect(open_online_bible)
+        online_bible_query.returnPressed.connect(open_online_bible)
+        open_online_bible()
+    except ImportError:
+        fallback = QLabel("The embedded web reader is unavailable in this installation. Install the PySide6 WebEngine component to enable it.")
+        fallback.setWordWrap(True)
+        online_bible_layout.addWidget(fallback)
+    tabs.addTab(online_bible_page, "Bible Gateway Reader")
+
     # Built-in AI assistant uses the same securely stored API credential and desktop session.
     from .ai_assistant import K2VORAAssistant
     assistant_page = QWidget()
@@ -1779,10 +1818,10 @@ def main():
 
     allowed_tabs = {
         "admin": None,
-        "operator": {"Church Setup", "Bible Library", "Studio", "Graphics & Backgrounds",
+        "operator": {"Church Setup", "Bible Library", "Bible Gateway Reader", "Studio", "Graphics & Backgrounds",
                      "Public Portal & QR", "Voice Recognition", "AI Assistant"},
         "finance": {"Church Setup", "Administration & Finance"},
-        "viewer": {"Church Setup", "Bible Library", "Graphics & Backgrounds", "Public Portal & QR"},
+        "viewer": {"Church Setup", "Bible Library", "Bible Gateway Reader", "Graphics & Backgrounds", "Public Portal & QR"},
     }
     allowed = allowed_tabs.get(auth_user["role"], set())
     for tab_index in range(tabs.count()):
