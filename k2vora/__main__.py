@@ -216,6 +216,33 @@ def main():
             else "Multilingual mode selected. Translation providers and live delivery are not yet connected."
         )
     )
+    studio_layout.addWidget(QLabel("Spoken language detection / source language"))
+    source_language = QComboBox()
+    source_language.addItem("Automatic language detection", "auto")
+    for language_name, language_code in [
+        ("English", "en"), ("Luganda", "lg"), ("Swahili", "sw"),
+        ("Runyankole", "nyn"), ("Lusoga", "xog"), ("Acholi", "ach"),
+        ("Ateso", "teo"), ("Arabic", "ar"), ("French", "fr"),
+        ("Portuguese", "pt"), ("Spanish", "es"), ("Chinese", "zh"),
+        ("Hindi", "hi"), ("Other / provider-defined", "other")
+    ]:
+        source_language.addItem(language_name, language_code)
+    studio_layout.addWidget(source_language)
+    detection_note = QLabel(
+        "Choose a language or leave automatic detection selected. Speech-recognition "
+        "and translation providers are not connected yet; this selection is a production setting only."
+    )
+    detection_note.setWordWrap(True)
+    studio_layout.addWidget(detection_note)
+    source_language.currentIndexChanged.connect(
+        lambda: detection_note.setText(
+            "Automatic detection selected. A speech-recognition provider must be connected before "
+            "K2VORA can identify spoken languages."
+            if source_language.currentData() == "auto"
+            else f"Preferred source language: {source_language.currentText()}. "
+                 "A speech-recognition provider must be connected before live detection or transcription works."
+        )
+    )
     tabs.addTab(studio, "Studio")
 
     # Built-in graphics library: procedural animated scenes; no uploaded packs required.
