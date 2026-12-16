@@ -85,6 +85,7 @@ class BroadcastCanvas(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.settings = GraphicsSettings()
+        self.media_image = None
         self._tick = 0.0
         self._transition_progress = 1.0
         self._transition_from = None
@@ -95,6 +96,11 @@ class BroadcastCanvas(QWidget):
 
     def set_settings(self, settings):
         self.settings = settings
+        self.update()
+
+    def set_media_image(self, image):
+        """Set an optional imported graphic or live camera/video frame."""
+        self.media_image = image
         self.update()
 
     def play_transition(self):
@@ -296,6 +302,8 @@ class BroadcastCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w,h=self.width(),self.height()
         self._background(p,w,h)
+        if self.media_image is not None and not self.media_image.isNull():
+            p.drawImage(QRectF(0, 0, w, h), self.media_image)
         # Soft dark text-safe centre strip; still lets animated background show through.
         veil=QLinearGradient(0,h*.25,0,h*.78)
         veil.setColorAt(0,QColor(0,0,0,0)); veil.setColorAt(.5,QColor(0,0,0,75)); veil.setColorAt(1,QColor(0,0,0,0))
