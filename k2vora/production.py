@@ -63,7 +63,8 @@ class CameraInput:
         if not ok:
             # Loop local video files; physical cameras remain open awaiting frames.
             if isinstance(self.source, str):
-                import cv2\n                self.capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                import cv2
+                self.capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
                 ok, frame = self.capture.read()
             if not ok:
                 return None
