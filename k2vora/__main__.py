@@ -13,7 +13,7 @@ def data_directory():
 def main():
     try:
         from PySide6.QtGui import QColor, QImage
-        from PySide6.QtCore import QTimer
+        from PySide6.QtCore import QTimer, Qt
         from PySide6.QtWidgets import (
             QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
             QLabel, QLineEdit, QPushButton, QFileDialog, QTableWidget,
@@ -443,6 +443,8 @@ def main():
     def start_camera():
         try:
             media_choice.setCurrentIndex(0)
+            camera_input.close()
+            camera_switcher.close()
             available = camera_switcher.open_cameras(range(4))
             camera_choice.blockSignals(True)
             camera_choice.clear()
