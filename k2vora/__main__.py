@@ -26,7 +26,7 @@ def main():
     from .bible_library import BibleLibrary
     from .ministry import ChurchProfile, ChurchProfileStore, AudienceLanguageMode
     from .public_portal import PortalSettings, PortalSettingsStore, generate_public_portal
-    from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, THEMES
+    from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS
 
     root = data_directory()
     library = BibleLibrary(root / "studio.db")
@@ -214,34 +214,28 @@ def main():
     )
     tabs.addTab(studio, "Studio")
 
-    # Broadcast graphics studio: local image/GIF backgrounds and readable text overlays.
+    # Built-in graphics library: procedural animated scenes; no uploaded packs required.
     graphics_page = QWidget()
     graphics_layout = QVBoxLayout(graphics_page)
-    graphics_layout.addWidget(QLabel("<h2>Broadcast Graphics & Background Studio</h2>"))
-    graphics_layout.addWidget(QLabel("Choose a built-in theme or load a background from your Windows folders. Animated GIFs and animated gradient themes are supported in this preview."))
+    graphics_layout.addWidget(QLabel("<h2>Built-in Broadcast Graphics Studio</h2>"))
+    graphics_layout.addWidget(QLabel("All backgrounds, light effects and animations are generated inside K2VORA. Choose a scene, edit every text layer and send it to the separate live program output."))
     graphics_preview = BroadcastCanvas()
     graphics_layout.addWidget(graphics_preview, 1)
     graphics_form = QFormLayout()
-    theme_choice = QComboBox()
-    theme_choice.addItems(list(THEMES.keys()))
-    theme_choice.setCurrentText(graphics_settings.theme)
-    background_path = QLineEdit(graphics_settings.background_path)
-    background_row = QHBoxLayout()
-    background_row.addWidget(background_path)
-    choose_background = QPushButton("CHOOSE IMAGE / GIF…")
-    clear_background = QPushButton("USE THEME")
-    background_row.addWidget(choose_background)
-    background_row.addWidget(clear_background)
-    text_content = QTextEdit()
-    text_content.setPlainText(graphics_settings.text)
-    text_content.setMaximumHeight(76)
+    scene_choice = QComboBox()
+    for scene_name, scene_info in SCENES.items():
+        scene_choice.addItem(scene_name + " — " + scene_info["description"], scene_name)
+    scene_choice.setCurrentIndex(max(0, scene_choice.findData(graphics_settings.scene)))
+    title_text = QLineEdit(graphics_settings.title)
+    subtitle_text = QLineEdit(graphics_settings.subtitle)
     font_choice = QComboBox()
     font_choice.addItems(["Arial", "Aptos", "Calibri", "Georgia", "Tahoma", "Verdana", "Trebuchet MS"])
     font_choice.setCurrentText(graphics_settings.font_family)
     font_size = QSpinBox()
-    font_size.setRange(12, 120)
+    font_size.setRange(16, 120)
     font_size.setValue(graphics_settings.font_size)
     text_color = QLineEdit(graphics_settings.text_color)
+    accent_color = QLineEdit(graphics_settings.accent_color)
     outline_color = QLineEdit(graphics_settings.outline_color)
     outline_width = QSpinBox()
     outline_width.setRange(0, 12)
@@ -250,76 +244,185 @@ def main():
     bold_text.setChecked(graphics_settings.bold)
     shadow_text = QCheckBox("Text shadow")
     shadow_text.setChecked(graphics_settings.shadow)
-    graphics_form.addRow("Background theme", theme_choice)
-    graphics_form.addRow("Custom background", background_row)
-    graphics_form.addRow("Text / lyrics / title", text_content)
+    show_lower = QCheckBox("Show editable lower-third graphic")
+    show_lower.setChecked(graphics_settings.show_lower_third)
+    lower_label = QLineEdit(graphics_settings.lower_third_label)
+    animation_speed = QSpinBox()
+    animation_speed.setRange(1, 10)
+    animation_speed.setValue(graphics_settings.animation_speed)
+    transition_choice = QComboBox()
+    transition_choice.addItems(list(TRANSITIONS))
+    transition_choice.setCurrentText(graphics_settings.transition)
+    graphics_form.addRow("Built-in animated background", scene_choice)
+    graphics_form.addRow("Main title / lyric", title_text)
+    graphics_form.addRow("Subtitle / second line", subtitle_text)
     graphics_form.addRow("Font family", font_choice)
     graphics_form.addRow("Font size", font_size)
     graphics_form.addRow("Text colour (hex)", text_color)
+    graphics_form.addRow("Accent colour (hex)", accent_color)
     graphics_form.addRow("Outline colour (hex)", outline_color)
     graphics_form.addRow("Outline thickness", outline_width)
     graphics_form.addRow("", bold_text)
     graphics_form.addRow("", shadow_text)
+    graphics_form.addRow("", show_lower)
+    graphics_form.addRow("Lower-third text", lower_label)
+    graphics_form.addRow("Animation speed", animation_speed)
+    graphics_form.addRow("Scene transition", transition_choice)
     graphics_layout.addLayout(graphics_form)
-    graphics_status = QLabel("Changes preview live. Save style to keep it for the next session.")
-    graphics_layout.addWidget(graphics_status)
 
     def current_graphics_settings():
         return GraphicsSettings(
-            theme=theme_choice.currentText(),
-            background_path=background_path.text().strip(),
-            text=text_content.toPlainText(),
+            scene=scene_choice.currentData(),
+            title=title_text.text(),
+            subtitle=subtitle_text.text(),
             font_family=font_choice.currentText(),
             font_size=font_size.value(),
             text_color=text_color.text().strip() or "#ffffff",
-            outline_color=outline_color.text().strip() or "#101820",
+            accent_color=accent_color.text().strip() or "#62e7ff",
+            outline_color=outline_color.text().strip() or "#07111f",
             outline_width=outline_width.value(),
             shadow=shadow_text.isChecked(),
             bold=bold_text.isChecked(),
+            show_lower_third=show_lower.isChecked(),
+            lower_third_label=lower_label.text(),
+            animation_speed=animation_speed.value(),
+            transition=transition_choice.currentText(),
         )
+
+    graphics_status = QLabel("Built-in scene preview is running.")
+    graphics_layout.addWidget(graphics_status)
+    output = BroadcastOutput()
+    output_open = QPushButton("OPEN LIVE PROGRAM OUTPUT")
+    apply_output = QPushButton("APPLY GRAPHICS TO LIVE OUTPUT")
+    run_transition = QPushButton("PLAY TRANSITION")
+    fullscreen_output = QPushButton("FULL SCREEN OUTPUT")
 
     def refresh_graphics_preview(*_args):
         settings = current_graphics_settings()
         graphics_preview.set_settings(settings)
-        graphics_status.setText("Live preview · " + (Path(settings.background_path).name if settings.background_path else settings.theme))
-
-    def choose_graphics_background():
-        path, _ = QFileDialog.getOpenFileName(
-            window, "Choose broadcast background", "",
-            "Backgrounds (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
-        )
-        if path:
-            background_path.setText(path)
-            refresh_graphics_preview()
+        graphics_status.setText("Live preview · " + settings.scene)
 
     def save_graphics_style():
         try:
             settings = current_graphics_settings()
-            if settings.text_color and not QColor(settings.text_color).isValid():
-                raise ValueError("Text colour must be a valid hex colour, for example #ffffff.")
-            if settings.outline_color and not QColor(settings.outline_color).isValid():
-                raise ValueError("Outline colour must be a valid hex colour, for example #101820.")
+            for label, value in (("Text",settings.text_color),("Accent",settings.accent_color),("Outline",settings.outline_color)):
+                if not QColor(value).isValid():
+                    raise ValueError(label + " colour must be a valid hex colour, for example #ffffff.")
             graphics_store.save(settings)
-            graphics_status.setText("Saved graphics style to " + str(root / "graphics-settings.json"))
+            graphics_status.setText("Saved built-in graphics style on this computer.")
         except Exception as exc:
             QMessageBox.warning(window, "Graphics style not saved", str(exc))
 
-    choose_background.clicked.connect(choose_graphics_background)
-    clear_background.clicked.connect(lambda: (background_path.clear(), refresh_graphics_preview()))
-    save_graphics = QPushButton("SAVE GRAPHICS STYLE")
+    def open_output():
+        output.set_settings(current_graphics_settings())
+        output.show()
+        output.showNormal()
+
+    def apply_output_settings():
+        settings=current_graphics_settings()
+        output.set_settings(settings)
+        if not output.isVisible():
+            output.show()
+        graphics_status.setText("Graphics sent to K2VORA program output.")
+
+    def play_output_transition():
+        output.set_settings(current_graphics_settings())
+        output.transition()
+        if not output.isVisible():
+            output.show()
+
+    output_open.clicked.connect(open_output)
+    apply_output.clicked.connect(apply_output_settings)
+    run_transition.clicked.connect(play_output_transition)
+    fullscreen_output.clicked.connect(lambda: (output.set_settings(current_graphics_settings()), output.show_program()))
+    output_row=QHBoxLayout()
+    for widget in (output_open,apply_output,run_transition,fullscreen_output):
+        output_row.addWidget(widget)
+    graphics_layout.addLayout(output_row)
+
+    save_graphics = QPushButton("SAVE GRAPHICS TEMPLATE")
     save_graphics.clicked.connect(save_graphics_style)
     graphics_layout.addWidget(save_graphics)
-    for control in (theme_choice, font_choice, font_size, text_color,
-                    outline_color, outline_width):
-        if isinstance(control, QComboBox):
-            control.currentTextChanged.connect(refresh_graphics_preview)
-        elif isinstance(control, QLineEdit):
-            control.textChanged.connect(refresh_graphics_preview)
-        else:
-            control.valueChanged.connect(refresh_graphics_preview)
-    text_content.textChanged.connect(refresh_graphics_preview)
-    bold_text.toggled.connect(refresh_graphics_preview)
-    shadow_text.toggled.connect(refresh_graphics_preview)
+
+    # Direct Bible-library connection: select a licensed local edition and send a verse.
+    bible_box=QGroupBox("Bible Library → Live Broadcast")
+    bible_form=QFormLayout(bible_box)
+    bible_edition=QComboBox()
+    bible_book=QComboBox()
+    bible_chapter=QComboBox()
+    bible_verse=QComboBox()
+    for edition in library.editions():
+        bible_edition.addItem(edition[1],edition[0])
+    bible_form.addRow("Bible edition",bible_edition)
+    bible_form.addRow("Book",bible_book)
+    bible_form.addRow("Chapter",bible_chapter)
+    bible_form.addRow("Verse",bible_verse)
+    bible_send=QPushButton("SEND SELECTED VERSE TO LIVE OUTPUT")
+    bible_form.addRow(bible_send)
+
+    def refresh_bible_books(*_args):
+        bible_book.clear()
+        edition_id=bible_edition.currentData()
+        if edition_id is not None:
+            bible_book.addItems(library.books(edition_id))
+        refresh_bible_chapters()
+
+    def refresh_bible_chapters(*_args):
+        bible_chapter.clear()
+        edition_id=bible_edition.currentData()
+        book_name=bible_book.currentText()
+        if edition_id is not None and book_name:
+            for chapter_no in library.chapters(edition_id,book_name):
+                bible_chapter.addItem(str(chapter_no),chapter_no)
+        refresh_bible_verses()
+
+    def refresh_bible_verses(*_args):
+        bible_verse.clear()
+        edition_id=bible_edition.currentData()
+        book_name=bible_book.currentText()
+        chapter_no=bible_chapter.currentData()
+        if edition_id is not None and book_name and chapter_no is not None:
+            for verse_no,_verse_text in library.get_passage(edition_id,book_name,chapter_no):
+                bible_verse.addItem(str(verse_no),verse_no)
+
+    def send_bible_verse():
+        edition_id=bible_edition.currentData()
+        book_name=bible_book.currentText()
+        chapter_no=bible_chapter.currentData()
+        verse_no=bible_verse.currentData()
+        if edition_id is None or not book_name or chapter_no is None or verse_no is None:
+            QMessageBox.information(window,"Bible Library","Import or select a Bible edition and choose a verse first.")
+            return
+        rows=library.get_passage(edition_id,book_name,chapter_no,verse_no,verse_no)
+        if not rows:
+            return
+        verse_text=rows[0][1]
+        settings=current_graphics_settings()
+        settings.title=verse_text
+        settings.subtitle=f"{book_name} {chapter_no}:{verse_no} · {bible_edition.currentText()}"
+        settings.show_lower_third=True
+        settings.lower_third_label="SCRIPTURE"
+        output.set_settings(settings)
+        output.transition()
+        if not output.isVisible():
+            output.show()
+        graphics_status.setText(f"Sent {book_name} {chapter_no}:{verse_no} to live program output.")
+
+    bible_edition.currentIndexChanged.connect(refresh_bible_books)
+    bible_book.currentIndexChanged.connect(refresh_bible_chapters)
+    bible_chapter.currentIndexChanged.connect(refresh_bible_verses)
+    bible_send.clicked.connect(send_bible_verse)
+    refresh_bible_books()
+    graphics_layout.addWidget(bible_box)
+
+    for control in (scene_choice,font_choice,transition_choice):
+        control.currentIndexChanged.connect(refresh_graphics_preview)
+    for control in (title_text,subtitle_text,text_color,accent_color,outline_color,lower_label):
+        control.textChanged.connect(refresh_graphics_preview)
+    for control in (font_size,outline_width,animation_speed):
+        control.valueChanged.connect(refresh_graphics_preview)
+    for control in (bold_text,shadow_text,show_lower):
+        control.toggled.connect(refresh_graphics_preview)
     refresh_graphics_preview()
     tabs.addTab(graphics_page, "Graphics & Backgrounds")
 
