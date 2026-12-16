@@ -309,3 +309,102 @@ class CameraSwitcher:
             capture.release()
         self.captures.clear()
         self.active_index = None
+
+
+class VideoStreamClock:
+    """Paces raw video writes on a monotonic clock, independent of the UI timer.
+
+    The UI thread submits immutable frame bytes. A bounded queue drops the
+    oldest pending frame under load; when capture is late, the worker repeats
+    the last frame so FFmpeg still receives a steady nominal frame cadence.
+    """
+    def __init__(self, writer, fps=25, initial_frame=None, queue_size=4):
+        if fps <= 0:
+            raise ValueError("Video frame rate must be positive.")
+        if queue_size < 1:
+            raise ValueError("Video queue size must be at least one.")
+        self.writer = writer
+        self.fps = float(fps)
+        self.interval = 1.0 / self.fps
+        self._queue = queue.Queue(maxsize=int(queue_size))
+        self._last_frame = initial_frame
+        self._stop = threading.Event()
+        self._thread = None
+        self._lock = threading.Lock()
+        self.frames_written = 0
+        self.frames_repeated = 0
+        self.frames_dropped = 0
+        self.last_error = None
+
+    @property
+    def running(self):
+        return self._thread is not None and self._thread.is_alive()
+
+    def submit(self, frame):
+        if not isinstance(frame, (bytes, bytearray, memoryview)):
+            raise TypeError("Video frames must be bytes-like.")
+        frame = bytes(frame)
+        if self._stop.is_set():
+            return False
+        try:
+            self._queue.put_nowait(frame)
+        except queue.Full:
+            try:
+                self._queue.get_nowait()
+                with self._lock:
+                    self.frames_dropped += 1
+            except queue.Empty:
+                pass
+            try:
+                self._queue.put_nowait(frame)
+            except queue.Full:
+                with self._lock:
+                    self.frames_dropped += 1
+                return False
+        return True
+
+    def start(self):
+        if self.running:
+            return
+        self._stop.clear()
+        self.last_error = None
+        self._thread = threading.Thread(target=self._run, name="K2VORA-VideoClock", daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        deadline = time.monotonic()
+        while not self._stop.is_set():
+            delay = deadline - time.monotonic()
+            if delay > 0 and self._stop.wait(delay):
+                break
+            try:
+                try:
+                    frame = self._queue.get_nowait()
+                    self._last_frame = frame
+                except queue.Empty:
+                    frame = self._last_frame
+                    if frame is None:
+                        deadline += self.interval
+                        continue
+                    with self._lock:
+                        self.frames_repeated += 1
+                self.writer(frame)
+                with self._lock:
+                    self.frames_written += 1
+            except Exception as exc:
+                self.last_error = exc
+                self._stop.set()
+                break
+            now = time.monotonic()
+            deadline += self.interval
+            if deadline <= now:
+                deadline = now + self.interval
+
+    def stop(self, timeout=2.0):
+        self._stop.set()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=max(0.0, timeout))
+        if thread is None or not thread.is_alive():
+            self._thread = None
+
