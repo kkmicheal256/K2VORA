@@ -28,7 +28,8 @@ def main():
     from .bible_library import BibleLibrary
     from .ministry import (ChurchProfile, ChurchProfileStore, AudienceLanguageMode,
                            AudienceSettings, AudienceSettingsStore)
-    from .public_portal import (PortalSettings, PortalSettingsStore, generate_public_portal,\n                                publish_audience_update)
+    from .public_portal import (PortalSettings, PortalSettingsStore, generate_public_portal,
+                                publish_audience_update)
     from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS, compose_camera_transition
     from .production import MediaAssetLibrary, CameraInput, CameraSwitcher, FFmpegStreamOutput, VideoStreamClock
     from .audio import AudioInputMixer, AudioStreamClock
