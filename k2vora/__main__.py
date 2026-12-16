@@ -6,6 +6,7 @@ import queue
 import wave
 import tempfile
 import csv
+import json
 from urllib.parse import quote
 from pathlib import Path
 
@@ -1007,20 +1008,26 @@ def main():
 
     sftp_box = QGroupBox("Publish portal and live viewer to your HTTPS host (SFTP)")
     sftp_form = QFormLayout(sftp_box)
-    sftp_host = QLineEdit()
+    sftp_settings_path = root / "sftp-settings.json"
+    try:
+        sftp_saved = json.loads(sftp_settings_path.read_text(encoding="utf-8"))
+    except Exception:
+        sftp_saved = {}
+    sftp_host = QLineEdit(str(sftp_saved.get("host", "")))
     sftp_host.setPlaceholderText("Hosting server hostname")
     sftp_port = QSpinBox()
     sftp_port.setRange(1, 65535)
-    sftp_port.setValue(22)
-    sftp_username = QLineEdit()
+    sftp_port.setValue(int(sftp_saved.get("port", 22)))
+    sftp_username = QLineEdit(str(sftp_saved.get("username", "")))
     sftp_password = QLineEdit()
     sftp_password.setEchoMode(QLineEdit.EchoMode.Password)
-    sftp_key = QLineEdit()
+    sftp_key = QLineEdit(str(sftp_saved.get("key_filename", "")))
     sftp_key_button = QPushButton("CHOOSE PRIVATE KEY…")
     sftp_key_row = QHBoxLayout()
     sftp_key_row.addWidget(sftp_key)
     sftp_key_row.addWidget(sftp_key_button)
     sftp_remote = QLineEdit()
+    sftp_remote.setText(str(sftp_saved.get("remote_directory", "")))
     sftp_remote.setPlaceholderText("/home/account/public_html")
     sftp_form.addRow("SFTP host", sftp_host)
     sftp_form.addRow("Port", sftp_port)
@@ -1035,6 +1042,7 @@ def main():
     sftp_installer_row.addWidget(sftp_installer_file)
     sftp_installer_row.addWidget(sftp_installer_button)
     sftp_download_remote = QLineEdit()
+    sftp_download_remote.setText(str(sftp_saved.get("download_directory", "")))
     sftp_download_remote.setPlaceholderText("/home/account/public_html/downloads")
     sftp_form.addRow("Windows installer file", sftp_installer_row)
     sftp_form.addRow("Remote download folder", sftp_download_remote)
@@ -1042,6 +1050,7 @@ def main():
     sftp_form.addRow(sftp_upload_installer)
     sftp_upload = QPushButton("UPLOAD PORTAL + LIVE VIEWER")
     sftp_auto_sync = QCheckBox("Automatically synchronize each new live transcript")
+    sftp_auto_sync.setChecked(bool(sftp_saved.get("auto_sync", False)))
     sftp_status = QLabel("Add this server's SSH host key to your Windows .ssh/known_hosts file before connecting.")
     sftp_status.setWordWrap(True)
     sftp_form.addRow(sftp_upload)
@@ -1110,6 +1119,22 @@ def main():
         except Exception as exc:
             sftp_status.setText("Upload failed: " + str(exc))
             QMessageBox.warning(window, "SFTP upload failed", str(exc))
+    def save_sftp_settings(*_args):
+        try:
+            sftp_settings_path.write_text(json.dumps({
+                "host": sftp_host.text().strip(), "port": sftp_port.value(),
+                "username": sftp_username.text().strip(),
+                "remote_directory": sftp_remote.text().strip(),
+                "download_directory": sftp_download_remote.text().strip(),
+                "key_filename": sftp_key.text().strip(),
+                "auto_sync": sftp_auto_sync.isChecked(),
+            }, indent=2), encoding="utf-8")
+        except Exception as exc:
+            sftp_status.setText("Could not save SFTP settings: " + str(exc))
+    for control in (sftp_host, sftp_username, sftp_remote, sftp_download_remote, sftp_key):
+        control.textChanged.connect(save_sftp_settings)
+    sftp_port.valueChanged.connect(save_sftp_settings)
+    sftp_auto_sync.toggled.connect(save_sftp_settings)
     sftp_key_button.clicked.connect(choose_sftp_key)
     sftp_installer_button.clicked.connect(choose_sftp_installer)
     sftp_upload_installer.clicked.connect(upload_installer_sftp)
