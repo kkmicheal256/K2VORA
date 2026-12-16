@@ -1115,6 +1115,7 @@ def main():
     voice_last_language = [str(voice_language.currentData() or "auto")]
     voice_translations = [{}]
     voice_reference_pending = [None]
+    session_api_key = [get_openai_api_key()]
     voice_reference_label = QLabel("Bible reference detection: waiting for speech")
     voice_reference_load = QPushButton("LOAD DETECTED VERSE INTO BIBLE CONTROLS")
     voice_reference_load.setEnabled(False)
@@ -1156,6 +1157,7 @@ def main():
         if provider == "openai":
             entered_key = openai_key.text().strip()
             if entered_key:
+                session_api_key[0] = entered_key
                 try:
                     import keyring
                     keyring.set_password("K2VORA", "openai", entered_key)
@@ -1164,6 +1166,7 @@ def main():
                 except Exception:
                     voice_status.setText("Secure key storage unavailable; using the entered key for this session only.")
                 return OpenAIWhisperTranscriber(api_key=entered_key, model="whisper-1")
+            session_api_key[0] = get_openai_api_key()
             transcriber = OpenAIWhisperTranscriber(model="whisper-1")
             if not transcriber.api_key:
                 raise RuntimeError("Save an OpenAI API key in the box above before starting online recognition.")
@@ -1213,7 +1216,7 @@ def main():
                 result = transcriber.transcribe(path, lang)
                 translations = {}
                 if selected_mode == AudienceLanguageMode.MULTILINGUAL.value:
-                    translator = OpenAITextTranslator(api_key=getattr(transcriber, "api_key", None))
+                    translator = OpenAITextTranslator(api_key=session_api_key[0] or getattr(transcriber, "api_key", None))
                     translations = translator.translate(result.text, result.language, targets)
                 voice_results.put(("ok", (result, translations), path))
             except Exception as exc:
@@ -1779,7 +1782,7 @@ def main():
         assistant_status.setText("K2VORA AI is preparing a response…")
         def worker():
             try:
-                result = K2VORAAssistant().ask(prompt, assistant_context)
+                result = K2VORAAssistant(api_key=session_api_key[0]).ask(prompt, assistant_context)
                 assistant_results.put(("ok", result))
             except Exception as exc:
                 assistant_results.put(("error", str(exc)))
