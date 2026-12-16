@@ -63,7 +63,7 @@ class CameraInput:
         if not ok:
             # Loop local video files; physical cameras remain open awaiting frames.
             if isinstance(self.source, str):
-                self.capture.set(0, 0)
+                import cv2\n                self.capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
                 ok, frame = self.capture.read()
             if not ok:
                 return None
@@ -103,7 +103,7 @@ class FFmpegStreamOutput:
         try:
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE,
                                              stdout=subprocess.DEVNULL,
-                                             stderr=subprocess.PIPE, bufsize=0)
+                                             stderr=subprocess.DEVNULL, bufsize=0)
         except FileNotFoundError as exc:
             self.process = None
             raise RuntimeError("FFmpeg was not found. Install FFmpeg and add it to PATH.") from exc
