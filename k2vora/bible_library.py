@@ -124,3 +124,17 @@ class BibleLibrary:
     def get_passage(self,edition_id,book,chapter,start_verse=1,end_verse=999):
         with self.connect() as db:
             return db.execute("SELECT verse,text FROM verses WHERE edition_id=? AND book=? AND chapter=? AND verse BETWEEN ? AND ? ORDER BY verse",(int(edition_id),book,int(chapter),int(start_verse),int(end_verse))).fetchall()
+
+    def books(self, edition_id):
+        with self.connect() as db:
+            return [row[0] for row in db.execute(
+                "SELECT DISTINCT book FROM verses WHERE edition_id=? ORDER BY book",
+                (int(edition_id),)
+            ).fetchall()]
+
+    def chapters(self, edition_id, book):
+        with self.connect() as db:
+            return [row[0] for row in db.execute(
+                "SELECT DISTINCT chapter FROM verses WHERE edition_id=? AND book=? ORDER BY chapter",
+                (int(edition_id), book)
+            ).fetchall()]
