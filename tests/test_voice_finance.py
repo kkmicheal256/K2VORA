@@ -88,9 +88,9 @@ class FinanceTests(unittest.TestCase):
     def test_finance_records_income_expense_and_audit(self):
         with tempfile.TemporaryDirectory() as folder:
             db = MinistryDatabase(Path(folder) / "ministry.sqlite")
-            income = db.record_transaction("income", "Offering", "1500.50", "UGX", "treasurer")
-            db.record_transaction("expense", "Transport", "250.25", "UGX", "treasurer")
-            summary = db.financial_summary("UGX")
+            income = db.record_transaction("income", "Offering", "1500.50", "USD", "treasurer")
+            db.record_transaction("expense", "Transport", "250.25", "USD", "treasurer")
+            summary = db.financial_summary("USD")
             self.assertEqual(summary["income_minor"], 150050)
             self.assertEqual(summary["expense_minor"], 25025)
             self.assertEqual(summary["balance_minor"], 125025)
@@ -102,8 +102,8 @@ class FinanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             db = MinistryDatabase(Path(folder) / "ministry.sqlite")
             with self.assertRaises(ValueError):
-                db.record_transaction("income", "Offering", "100.50", "UGX", "treasurer")
-            db.record_transaction("income", "Offering", "100", "UGX", "treasurer")
+                db.record_transaction("income", "Offering", "100.50", "USD", "treasurer")
+            db.record_transaction("income", "Offering", "100", "USD", "treasurer")
 
     def test_members_departments_attendance_and_events(self):
         with tempfile.TemporaryDirectory() as folder:
