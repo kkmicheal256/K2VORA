@@ -27,6 +27,7 @@ class AudioInputMixer:
         self.channels = int(channels)
         self.inputs = {}
         self._lock = threading.RLock()
+        self.monitor_stream = None
 
     @staticmethod
     def list_input_devices():
@@ -123,6 +124,30 @@ class AudioInputMixer:
                     data = np.repeat(data, 2, axis=1)
                 mixed += data[:, :self.channels]
             return np.clip(mixed, -1.0, 1.0)
+
+    def start_monitor(self, device=None):
+        """Play the mixed microphone signal to a selected/default output device."""
+        import sounddevice as sd
+        if self.monitor_stream is not None:
+            return
+        def callback(outdata, frames, timing, status):
+            mixed = self.mix_latest()
+            outdata.fill(0)
+            if mixed.size:
+                count = min(frames, mixed.shape[0])
+                outdata[:count, :self.channels] = mixed[:count, :self.channels]
+        self.monitor_stream = sd.OutputStream(device=device,
+                                              samplerate=self.samplerate,
+                                              channels=self.channels,
+                                              dtype="float32",
+                                              callback=callback)
+        self.monitor_stream.start()
+
+    def stop_monitor(self):
+        if self.monitor_stream is not None:
+            self.monitor_stream.stop()
+            self.monitor_stream.close()
+            self.monitor_stream = None
 
     def meters(self):
         with self._lock:
