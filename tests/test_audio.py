@@ -37,13 +37,13 @@ class AudioMixerTests(unittest.TestCase):
         channel.latest=np.ones((8,2),dtype=np.float32)*0.25
         result=mixer.mix_latest(consume=True)
         self.assertEqual(result.shape,(8,2))
-        self.assertIsNone(channel.latest)
+        self.assertEqual(len(channel.pending),0)
         self.assertEqual(mixer.mix_latest().shape,(0,2))
 
     def test_stream_block_pads_capture_gaps_with_silence(self):
         mixer=AudioInputMixer(samplerate=48000,channels=2)
         channel=mixer.add_input("Mic")
-        channel.latest=np.ones((300,2),dtype=np.float32)*0.5
+        channel.pending.append(np.ones((300,2),dtype=np.float32)*0.5)
         block=mixer.stream_block(960)
         self.assertEqual(block.shape,(960,2))
         self.assertTrue(np.allclose(block[:300],0.5))
