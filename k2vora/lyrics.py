@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,7 +13,7 @@ class LyricsLibrary:
     def __init__(self, path: str | Path):
         self.path = str(path)
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as db:
+        with closing(self.connect()) as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS songs (
                     id INTEGER PRIMARY KEY,
@@ -21,6 +22,7 @@ class LyricsLibrary:
                     updated_at TEXT NOT NULL
                 )
             """)
+            db.commit()
 
     def connect(self):
         db = sqlite3.connect(self.path)
@@ -34,26 +36,28 @@ class LyricsLibrary:
         if not lyrics:
             raise ValueError("Enter lyrics or presentation text.")
         now = datetime.now(timezone.utc).isoformat()
-        with self.connect() as db:
-            db.execute("""
-                INSERT INTO songs(title, lyrics, updated_at) VALUES (?, ?, ?)
-                ON CONFLICT(title) DO UPDATE SET lyrics=excluded.lyrics,
-                    updated_at=excluded.updated_at
-            """, (title, lyrics, now))
-            row = db.execute("SELECT id FROM songs WHERE title=?", (title,)).fetchone()
-            return int(row["id"])
+        with closing(self.connect()) as db:
+            with db:
+                db.execute("""
+                    INSERT INTO songs(title, lyrics, updated_at) VALUES (?, ?, ?)
+                    ON CONFLICT(title) DO UPDATE SET lyrics=excluded.lyrics,
+                        updated_at=excluded.updated_at
+                """, (title, lyrics, now))
+                row = db.execute("SELECT id FROM songs WHERE title=?", (title,)).fetchone()
+                return int(row["id"])
 
     def list_songs(self) -> list[tuple[int, str]]:
-        with self.connect() as db:
+        with closing(self.connect()) as db:
             rows = db.execute("SELECT id,title FROM songs ORDER BY title COLLATE NOCASE").fetchall()
         return [(int(row["id"]), str(row["title"])) for row in rows]
 
     def get(self, song_id: int) -> tuple[str, str] | None:
-        with self.connect() as db:
+        with closing(self.connect()) as db:
             row = db.execute("SELECT title,lyrics FROM songs WHERE id=?", (int(song_id),)).fetchone()
         return (str(row["title"]), str(row["lyrics"])) if row else None
 
     def delete(self, song_id: int) -> bool:
-        with self.connect() as db:
-            cursor = db.execute("DELETE FROM songs WHERE id=?", (int(song_id),))
-            return cursor.rowcount > 0
+        with closing(self.connect()) as db:
+            with db:
+                cursor = db.execute("DELETE FROM songs WHERE id=?", (int(song_id),))
+                return cursor.rowcount > 0
