@@ -57,6 +57,25 @@ class VoiceTests(unittest.TestCase):
         self.assertIn("lg", result)
         self.assertIn("sw", result)
 
+    def test_openai_transcriber_parses_text_and_detected_language(self):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return b'{"text":"Hello church","language":"english"}'
+        seen = {}
+        def opener(request, timeout):
+            seen["headers"] = request.headers
+            seen["body"] = request.data
+            return Response()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "sample.wav"
+            path.write_bytes(b"RIFF-test-audio")
+            transcript = OpenAIWhisperTranscriber(api_key="test", opener=opener).transcribe(path)
+            self.assertEqual(transcript.text, "Hello church")
+            self.assertEqual(transcript.language, "en")
+            self.assertIn(b"verbose_json", seen["body"])
+            self.assertIn(b"sample.wav", seen["body"])
+
     def test_openai_provider_requires_key(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.wav"
