@@ -14,9 +14,9 @@ class FakeTranscriber:
 
 class FakeTranslator:
     def __init__(self): self.calls = 0
-    def translate(self, text, language):
+    def translate(self, text, language, target_languages):
         self.calls += 1
-        return {"lg": "Katonda yayagala nnyo ensi"}
+        return {code: "Katonda yayagala nnyo ensi" for code in target_languages}
 
 
 class FakeInputStream:
@@ -83,7 +83,7 @@ class VoiceTests(unittest.TestCase):
     def test_multilingual_calls_translation(self):
         translator = FakeTranslator()
         result = transcribe_for_audience(FakeTranscriber(), "unused", "auto",
-                                         "multilingual_translation", translator)
+                                         "multilingual_translation", translator, ["lg"])
         self.assertEqual(result["translations"]["lg"], "Katonda yayagala nnyo ensi")
         self.assertEqual(translator.calls, 1)
 
