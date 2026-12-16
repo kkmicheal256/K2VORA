@@ -12,7 +12,7 @@ def data_directory():
 
 def main():
     try:
-        from PySide6.QtGui import QColor
+        from PySide6.QtGui import QColor, QImage\n        from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import (
             QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
             QLabel, QLineEdit, QPushButton, QFileDialog, QTableWidget,
@@ -26,7 +26,7 @@ def main():
     from .bible_library import BibleLibrary
     from .ministry import ChurchProfile, ChurchProfileStore, AudienceLanguageMode
     from .public_portal import PortalSettings, PortalSettingsStore, generate_public_portal
-    from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS
+    from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS\n    from .production import MediaAssetLibrary, CameraInput, FFmpegStreamOutput
 
     root = data_directory()
     library = BibleLibrary(root / "studio.db")
@@ -343,6 +343,191 @@ def main():
     save_graphics = QPushButton("SAVE GRAPHICS TEMPLATE")
     save_graphics.clicked.connect(save_graphics_style)
     graphics_layout.addWidget(save_graphics)
+
+
+    # Importable media, camera input, lyrics and stream controls.
+    media_box = QGroupBox("Media Assets & Camera Input")
+    media_form = QFormLayout(media_box)
+    media_choice = QComboBox()
+    media_choice.addItem("Built-in animated scene", "")
+    media_import = QPushButton("IMPORT IMAGE / VIDEO FROM COMPUTER…")
+    media_form.addRow("Imported media", media_choice)
+    media_form.addRow(media_import)
+    camera_choice = QComboBox()
+    for camera_index in range(4):
+        camera_choice.addItem("Camera " + str(camera_index), camera_index)
+    camera_start = QPushButton("START CAMERA")
+    camera_stop = QPushButton("STOP CAMERA / VIDEO")
+    camera_row = QHBoxLayout()
+    camera_row.addWidget(camera_choice)
+    camera_row.addWidget(camera_start)
+    camera_row.addWidget(camera_stop)
+    media_form.addRow("Live camera", camera_row)
+    graphics_layout.addWidget(media_box)
+    camera_input = CameraInput()
+    media_library = MediaAssetLibrary(root / "media")
+    media_timer = QTimer(window)
+    media_timer.setInterval(33)
+
+    def refresh_media_choices():
+        selected = media_choice.currentData()
+        media_choice.blockSignals(True)
+        media_choice.clear()
+        media_choice.addItem("Built-in animated scene", "")
+        for asset in media_library.list_assets():
+            media_choice.addItem(asset.name, str(asset))
+        media_choice.setCurrentIndex(max(0, media_choice.findData(selected)))
+        media_choice.blockSignals(False)
+
+    def clear_media():
+        media_timer.stop()
+        camera_input.close()
+        graphics_preview.set_media_image(None)
+        output.canvas.set_media_image(None)
+        graphics_status.setText("Using built-in animated scene.")
+
+    def import_media_asset():
+        path, _ = QFileDialog.getOpenFileName(window, "Import graphic or video", "",
+            "Media (*.png *.jpg *.jpeg *.webp *.bmp *.mp4 *.mov *.mkv *.avi *.webm)")
+        if not path:
+            return
+        try:
+            saved = media_library.import_file(path)
+            refresh_media_choices()
+            media_choice.setCurrentIndex(media_choice.findData(str(saved)))
+        except Exception as exc:
+            QMessageBox.warning(window, "Media import failed", str(exc))
+
+    def select_media(*_args):
+        path = media_choice.currentData()
+        if not path:
+            clear_media()
+            return
+        media_timer.stop()
+        camera_input.close()
+        if Path(path).suffix.lower() in MediaAssetLibrary.IMAGE_SUFFIXES:
+            image = QImage(path)
+            if image.isNull():
+                QMessageBox.warning(window, "Graphic unavailable", "Could not read this image.")
+                return
+            graphics_preview.set_media_image(image)
+            output.canvas.set_media_image(image)
+            graphics_status.setText("Imported graphic loaded: " + Path(path).name)
+        else:
+            try:
+                camera_input.open(path)
+                media_timer.start()
+                graphics_status.setText("Video background playing: " + Path(path).name)
+            except Exception as exc:
+                QMessageBox.warning(window, "Video unavailable", str(exc))
+
+    def start_camera():
+        try:
+            media_choice.setCurrentIndex(0)
+            camera_input.open(int(camera_choice.currentData()))
+            media_timer.start()
+            graphics_status.setText("Live camera input active.")
+        except Exception as exc:
+            QMessageBox.warning(window, "Camera unavailable", str(exc))
+
+    def update_media_frame():
+        frame = camera_input.read_frame()
+        if frame is None:
+            return
+        height, width, channels = frame.shape
+        image = QImage(frame.data, width, height, channels * width, QImage.Format.Format_BGR888).copy()
+        graphics_preview.set_media_image(image)
+        output.canvas.set_media_image(image)
+
+    media_import.clicked.connect(import_media_asset)
+    media_choice.currentIndexChanged.connect(select_media)
+    camera_start.clicked.connect(start_camera)
+    camera_stop.clicked.connect(clear_media)
+    media_timer.timeout.connect(update_media_frame)
+    refresh_media_choices()
+
+    lyrics_box = QGroupBox("Lyrics / Text Overlay")
+    lyrics_layout = QVBoxLayout(lyrics_box)
+    lyrics_editor = QTextEdit()
+    lyrics_editor.setPlaceholderText("Enter lyrics, announcements or speaker notes…")
+    lyrics_editor.setMaximumHeight(100)
+    lyrics_layout.addWidget(lyrics_editor)
+    lyrics_row = QHBoxLayout()
+    lyrics_preview_button = QPushButton("SHOW LYRICS IN PREVIEW")
+    lyrics_program_button = QPushButton("TAKE LYRICS TO PROGRAM")
+    lyrics_row.addWidget(lyrics_preview_button)
+    lyrics_row.addWidget(lyrics_program_button)
+    lyrics_layout.addLayout(lyrics_row)
+    graphics_layout.addWidget(lyrics_box)
+
+    def apply_lyrics(canvas, take_program=False):
+        lines = [line.strip() for line in lyrics_editor.toPlainText().splitlines() if line.strip()]
+        if not lines:
+            QMessageBox.information(window, "Lyrics", "Enter lyrics first.")
+            return
+        settings = current_graphics_settings()
+        settings.title = "   ".join(lines[:4])
+        settings.subtitle = ""
+        settings.show_lower_third = False
+        canvas.set_settings(settings)
+        if take_program:
+            output.transition()
+            if not output.isVisible():
+                output.show()
+
+    lyrics_preview_button.clicked.connect(lambda: apply_lyrics(graphics_preview))
+    lyrics_program_button.clicked.connect(lambda: apply_lyrics(output.canvas, True))
+
+    stream_box = QGroupBox("Stream Output — FFmpeg / RTMP")
+    stream_form = QFormLayout(stream_box)
+    stream_url = QLineEdit()
+    stream_url.setPlaceholderText("rtmp:// or rtmps:// stream URL and key")
+    stream_status = QLabel("Stopped. Install FFmpeg and add it to PATH to enable streaming.")
+    stream_start = QPushButton("START STREAM")
+    stream_stop = QPushButton("STOP STREAM")
+    stream_row = QHBoxLayout()
+    stream_row.addWidget(stream_start)
+    stream_row.addWidget(stream_stop)
+    stream_form.addRow("Destination", stream_url)
+    stream_form.addRow(stream_row)
+    stream_form.addRow(stream_status)
+    graphics_layout.addWidget(stream_box)
+    stream_output = FFmpegStreamOutput()
+    stream_timer = QTimer(window)
+    stream_timer.setInterval(40)
+
+    def push_stream_frame():
+        if not stream_output.running:
+            stream_timer.stop()
+            stream_status.setText("FFmpeg stream stopped.")
+            return
+        frame = output.canvas.grab().toImage().convertToFormat(QImage.Format.Format_RGBA8888)
+        try:
+            stream_output.write_frame(frame.bits().tobytes())
+        except Exception as exc:
+            stream_timer.stop()
+            stream_output.stop()
+            stream_status.setText("Stream error: " + str(exc))
+
+    def start_stream():
+        try:
+            output.show()
+            frame = output.canvas.grab().toImage()
+            stream_output.start(stream_url.text().strip(), frame.width(), frame.height(), fps=25)
+            stream_timer.start()
+            stream_status.setText("Sending K2VORA program output to the configured RTMP destination.")
+        except Exception as exc:
+            QMessageBox.warning(window, "Stream could not start", str(exc))
+            stream_status.setText("Not streaming: " + str(exc))
+
+    def stop_stream():
+        stream_timer.stop()
+        stream_output.stop()
+        stream_status.setText("Stream stopped.")
+
+    stream_start.clicked.connect(start_stream)
+    stream_stop.clicked.connect(stop_stream)
+    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), stream_timer.stop(), stream_output.stop()))
 
     # Direct Bible-library connection: select a licensed local edition and send a verse.
     bible_box=QGroupBox("Bible Library → Live Broadcast")
