@@ -12,7 +12,8 @@ def data_directory():
 
 def main():
     try:
-        from PySide6.QtGui import QColor, QImage\n        from PySide6.QtCore import QTimer
+        from PySide6.QtGui import QColor, QImage
+        from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import (
             QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
             QLabel, QLineEdit, QPushButton, QFileDialog, QTableWidget,
@@ -26,7 +27,8 @@ def main():
     from .bible_library import BibleLibrary
     from .ministry import ChurchProfile, ChurchProfileStore, AudienceLanguageMode
     from .public_portal import PortalSettings, PortalSettingsStore, generate_public_portal
-    from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS\n    from .production import MediaAssetLibrary, CameraInput, FFmpegStreamOutput
+    from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS
+    from .production import MediaAssetLibrary, CameraInput, FFmpegStreamOutput
 
     root = data_directory()
     library = BibleLibrary(root / "studio.db")
@@ -226,7 +228,10 @@ def main():
     for scene_name, scene_info in SCENES.items():
         scene_choice.addItem(scene_name + " — " + scene_info["description"], scene_name)
     scene_choice.setCurrentIndex(max(0, scene_choice.findData(graphics_settings.scene)))
-    layout_choice = QComboBox()\n    layout_choice.addItems(list(LAYOUTS.keys()))\n    layout_choice.setCurrentText(graphics_settings.layout)\n    title_text = QLineEdit(graphics_settings.title)
+    layout_choice = QComboBox()
+    layout_choice.addItems(list(LAYOUTS.keys()))
+    layout_choice.setCurrentText(graphics_settings.layout)
+    title_text = QLineEdit(graphics_settings.title)
     subtitle_text = QLineEdit(graphics_settings.subtitle)
     font_choice = QComboBox()
     font_choice.addItems(["Arial", "Aptos", "Calibri", "Georgia", "Tahoma", "Verdana", "Trebuchet MS"])
@@ -253,7 +258,8 @@ def main():
     transition_choice = QComboBox()
     transition_choice.addItems(list(TRANSITIONS))
     transition_choice.setCurrentText(graphics_settings.transition)
-    graphics_form.addRow("Built-in animated background", scene_choice)\n    graphics_form.addRow("Graphic layout template", layout_choice)
+    graphics_form.addRow("Built-in animated background", scene_choice)
+    graphics_form.addRow("Graphic layout template", layout_choice)
     graphics_form.addRow("Main title / lyric", title_text)
     graphics_form.addRow("Subtitle / second line", subtitle_text)
     graphics_form.addRow("Font family", font_choice)
@@ -439,7 +445,16 @@ def main():
         graphics_preview.set_media_image(image)
         output.canvas.set_media_image(image)
 
-    def take_preview_to_program():\n        output.set_settings(current_graphics_settings())\n        output.canvas.set_media_image(latest_media_image)\n        output.transition()\n        if not output.isVisible():\n            output.show()\n        graphics_status.setText("Preview taken to program output.")\n\n    take_preview_button.clicked.connect(take_preview_to_program)\n    media_import.clicked.connect(import_media_asset)
+    def take_preview_to_program():
+        output.set_settings(current_graphics_settings())
+        output.canvas.set_media_image(latest_media_image)
+        output.transition()
+        if not output.isVisible():
+            output.show()
+        graphics_status.setText("Preview taken to program output.")
+
+    take_preview_button.clicked.connect(take_preview_to_program)
+    media_import.clicked.connect(import_media_asset)
     media_choice.currentIndexChanged.connect(select_media)
     camera_start.clicked.connect(start_camera)
     camera_stop.clicked.connect(clear_media)
