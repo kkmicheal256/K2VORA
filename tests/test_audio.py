@@ -66,6 +66,42 @@ class AudioMixerTests(unittest.TestCase):
         self.assertTrue(np.allclose(second[:160],0.4))
         self.assertTrue(np.allclose(second[160:],0.0))
 
+
+    def test_audio_capture_queue_is_bounded_and_drops_oldest_samples(self):
+        mixer=AudioInputMixer(samplerate=1000,channels=2,max_pending_seconds=0.5)
+        channel=mixer.add_input("Mic")
+        channel.pending.append(np.ones((400,2),dtype=np.float32)*0.1)
+        channel.pending_frames=400
+        channel.pending.append(np.ones((300,2),dtype=np.float32)*0.7)
+        channel.pending_frames += 300
+        # Simulate the callback's bounded-queue policy through a capture callback.
+        # A fake stream lets the callback be invoked without audio hardware.
+        import sys, types
+        class FakeInputStream:
+            def __init__(self, **kwargs):
+                self.callback=kwargs["callback"]
+                self.kwargs=kwargs
+            def start(self):
+                self.callback(np.ones((300,1),dtype=np.float32)*0.4,300,None,None)
+            def stop(self): pass
+            def close(self): pass
+        fake_sd=types.SimpleNamespace(InputStream=FakeInputStream)
+        previous=sys.modules.get("sounddevice")
+        sys.modules["sounddevice"]=fake_sd
+        try:
+            mixer.start("Mic")
+        finally:
+            if previous is None:
+                sys.modules.pop("sounddevice",None)
+            else:
+                sys.modules["sounddevice"]=previous
+        self.assertLessEqual(channel.pending_frames,mixer.max_pending_frames)
+        self.assertEqual(channel.dropped_frames,500)
+        block=mixer.stream_block(500)
+        self.assertEqual(block.shape,(500,2))
+        self.assertTrue(np.allclose(block,0.4))
+        self.assertEqual(channel.pending_frames,0)
+
     def test_audio_stream_clock_emits_fixed_blocks_and_stops(self):
         import threading
         mixer=AudioInputMixer(samplerate=1000,channels=2)
