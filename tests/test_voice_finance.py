@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from k2vora.voice import Transcript, transcribe_for_audience, OpenAIWhisperTranscriber
+from k2vora.voice import (Transcript, transcribe_for_audience, OpenAIWhisperTranscriber,\n                          OpenAITextTranslator, detect_bible_reference)
 from k2vora.finance import MinistryDatabase
 
 
@@ -37,7 +37,25 @@ class VoiceTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             transcribe_for_audience(FakeTranscriber(), "unused", mode="multilingual_translation")
 
-    def test_openai_provider_requires_key(self):
+
+    def test_detects_numeric_bible_reference(self):
+        self.assertEqual(detect_bible_reference("Please read John 3:16 today."),
+                         ("John", 3, 16))
+
+    def test_translation_provider_returns_requested_languages(self):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self):
+                return b'{"choices":[{"message":{"content":"{\\\"lg\\\":\\\"Katonda yayagala ensi\\\",\\\"sw\\\":\\\"Mungu aliupenda ulimwengu\\\"}"}}]}'
+        def opener(request, timeout):
+            self.assertIn("Bearer test-key", request.headers.get("Authorization", ""))
+            return Response()
+        translator = OpenAITextTranslator(api_key="test-key", opener=opener)
+        result = translator.translate("God loves the world", "en", ["lg", "sw"])
+        self.assertIn("lg", result)
+        self.assertIn("sw", result)
+\n    def test_openai_provider_requires_key(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.wav"
             path.write_bytes(b"audio")
