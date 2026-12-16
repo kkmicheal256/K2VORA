@@ -16,7 +16,7 @@ def main():
             QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
             QLabel, QLineEdit, QPushButton, QFileDialog, QTableWidget,
             QTableWidgetItem, QMessageBox, QTabWidget, QFormLayout,
-            QTextEdit, QComboBox, QGroupBox
+            QTextEdit, QComboBox, QGroupBox, QSpinBox, QCheckBox
         )
     except ImportError:
         print("K2VORA desktop requires PySide6. Install requirements.txt first.")
@@ -25,6 +25,7 @@ def main():
     from .bible_library import BibleLibrary
     from .ministry import ChurchProfile, ChurchProfileStore, AudienceLanguageMode
     from .public_portal import PortalSettings, PortalSettingsStore, generate_public_portal
+    from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, THEMES
 
     root = data_directory()
     library = BibleLibrary(root / "studio.db")
@@ -32,6 +33,8 @@ def main():
     profile = profile_store.load()
     portal_store = PortalSettingsStore(root / "portal-settings.json")
     portal_settings = portal_store.load()
+    graphics_store = GraphicsSettingsStore(root / "graphics-settings.json")
+    graphics_settings = graphics_store.load()
 
     app = QApplication(sys.argv)
     app.setApplicationName("K2VORA")
@@ -209,6 +212,112 @@ def main():
         )
     )
     tabs.addTab(studio, "Studio")
+
+    # Broadcast graphics studio: local image/GIF backgrounds and readable text overlays.
+    graphics_page = QWidget()
+    graphics_layout = QVBoxLayout(graphics_page)
+    graphics_layout.addWidget(QLabel("<h2>Broadcast Graphics & Background Studio</h2>"))
+    graphics_layout.addWidget(QLabel("Choose a built-in theme or load a background from your Windows folders. Animated GIFs and animated gradient themes are supported in this preview."))
+    graphics_preview = BroadcastCanvas()
+    graphics_layout.addWidget(graphics_preview, 1)
+    graphics_form = QFormLayout()
+    theme_choice = QComboBox()
+    theme_choice.addItems(list(THEMES.keys()))
+    theme_choice.setCurrentText(graphics_settings.theme)
+    background_path = QLineEdit(graphics_settings.background_path)
+    background_row = QHBoxLayout()
+    background_row.addWidget(background_path)
+    choose_background = QPushButton("CHOOSE IMAGE / GIF…")
+    clear_background = QPushButton("USE THEME")
+    background_row.addWidget(choose_background)
+    background_row.addWidget(clear_background)
+    text_content = QLineEdit(graphics_settings.text)
+    font_choice = QComboBox()
+    font_choice.addItems(["Arial", "Aptos", "Calibri", "Georgia", "Tahoma", "Verdana", "Trebuchet MS"])
+    font_choice.setCurrentText(graphics_settings.font_family)
+    font_size = QSpinBox()
+    font_size.setRange(12, 120)
+    font_size.setValue(graphics_settings.font_size)
+    text_color = QLineEdit(graphics_settings.text_color)
+    outline_color = QLineEdit(graphics_settings.outline_color)
+    outline_width = QSpinBox()
+    outline_width.setRange(0, 12)
+    outline_width.setValue(graphics_settings.outline_width)
+    bold_text = QCheckBox("Bold text")
+    bold_text.setChecked(graphics_settings.bold)
+    shadow_text = QCheckBox("Text shadow")
+    shadow_text.setChecked(graphics_settings.shadow)
+    graphics_form.addRow("Background theme", theme_choice)
+    graphics_form.addRow("Custom background", background_row)
+    graphics_form.addRow("Text / lyrics / title", text_content)
+    graphics_form.addRow("Font family", font_choice)
+    graphics_form.addRow("Font size", font_size)
+    graphics_form.addRow("Text colour (hex)", text_color)
+    graphics_form.addRow("Outline colour (hex)", outline_color)
+    graphics_form.addRow("Outline thickness", outline_width)
+    graphics_form.addRow("", bold_text)
+    graphics_form.addRow("", shadow_text)
+    graphics_layout.addLayout(graphics_form)
+    graphics_status = QLabel("Changes preview live. Save style to keep it for the next session.")
+    graphics_layout.addWidget(graphics_status)
+
+    def current_graphics_settings():
+        return GraphicsSettings(
+            theme=theme_choice.currentText(),
+            background_path=background_path.text().strip(),
+            text=text_content.text(),
+            font_family=font_choice.currentText(),
+            font_size=font_size.value(),
+            text_color=text_color.text().strip() or "#ffffff",
+            outline_color=outline_color.text().strip() or "#101820",
+            outline_width=outline_width.value(),
+            shadow=shadow_text.isChecked(),
+            bold=bold_text.isChecked(),
+        )
+
+    def refresh_graphics_preview(*_args):
+        settings = current_graphics_settings()
+        graphics_preview.set_settings(settings)
+        graphics_status.setText("Live preview · " + (Path(settings.background_path).name if settings.background_path else settings.theme))
+
+    def choose_graphics_background():
+        path, _ = QFileDialog.getOpenFileName(
+            window, "Choose broadcast background", "",
+            "Backgrounds (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
+        )
+        if path:
+            background_path.setText(path)
+            refresh_graphics_preview()
+
+    def save_graphics_style():
+        try:
+            settings = current_graphics_settings()
+            if settings.text_color and not QColor(settings.text_color).isValid():
+                raise ValueError("Text colour must be a valid hex colour, for example #ffffff.")
+            if settings.outline_color and not QColor(settings.outline_color).isValid():
+                raise ValueError("Outline colour must be a valid hex colour, for example #101820.")
+            graphics_store.save(settings)
+            graphics_status.setText("Saved graphics style to " + str(root / "graphics-settings.json"))
+        except Exception as exc:
+            QMessageBox.warning(window, "Graphics style not saved", str(exc))
+
+    choose_background.clicked.connect(choose_graphics_background)
+    clear_background.clicked.connect(lambda: (background_path.clear(), refresh_graphics_preview()))
+    save_graphics = QPushButton("SAVE GRAPHICS STYLE")
+    save_graphics.clicked.connect(save_graphics_style)
+    graphics_layout.addWidget(save_graphics)
+    for control in (theme_choice, text_content, font_choice, font_size, text_color,
+                    outline_color, outline_width):
+        if isinstance(control, QComboBox):
+            control.currentTextChanged.connect(refresh_graphics_preview)
+        elif isinstance(control, QLineEdit):
+            control.textChanged.connect(refresh_graphics_preview)
+        else:
+            control.valueChanged.connect(refresh_graphics_preview)
+    bold_text.toggled.connect(refresh_graphics_preview)
+    shadow_text.toggled.connect(refresh_graphics_preview)
+    refresh_graphics_preview()
+    tabs.addTab(graphics_page, "Graphics & Backgrounds")
 
     # Public portal and QR publishing workspace.
     portal_page = QWidget()
