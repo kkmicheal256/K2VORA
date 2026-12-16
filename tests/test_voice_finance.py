@@ -98,6 +98,13 @@ class FinanceTests(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM finance_audit WHERE transaction_id=?",
                                               (income,)).fetchone()[0], 1)
 
+    def test_zero_decimal_currencies_reject_fractional_units(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = MinistryDatabase(Path(folder) / "ministry.sqlite")
+            with self.assertRaises(ValueError):
+                db.record_transaction("income", "Offering", "100.50", "UGX", "treasurer")
+            db.record_transaction("income", "Offering", "100", "UGX", "treasurer")
+
     def test_members_departments_attendance_and_events(self):
         with tempfile.TemporaryDirectory() as folder:
             db = MinistryDatabase(Path(folder) / "ministry.sqlite")
