@@ -764,7 +764,7 @@ def main():
 
     stream_start.clicked.connect(start_stream)
     stream_stop.clicked.connect(stop_stream)
-    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), camera_transition_timer.stop(), stream_timer.stop(), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all(), audio_mixer.stop_monitor()))
+    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), camera_transition_timer.stop(), stream_timer.stop(), (audio_stream_clock.stop() if audio_stream_clock is not None else None), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all(), audio_mixer.stop_monitor()))
 
     # Direct Bible-library connection: select a licensed local edition and send a verse.
     bible_box=QGroupBox("Bible Library → Live Broadcast")
