@@ -982,7 +982,7 @@ def main():
 
     # Voice Recognition & Live Captions — real microphone capture with provider adapters.
     from .voice import (MicrophoneCapture, OpenAIWhisperTranscriber, VoskTranscriber,
-                        FasterWhisperTranscriber, get_openai_api_key)
+                        FasterWhisperTranscriber, OpenAITextTranslator, detect_bible_reference, get_openai_api_key)
     from .finance import MinistryDatabase
 
     voice_page = QWidget()
@@ -997,7 +997,6 @@ def main():
     voice_provider.addItem("Online — OpenAI Whisper", "openai")
     voice_provider.addItem("Offline — Vosk model", "vosk")
     voice_provider.addItem("Offline — Whisper (faster-whisper)", "faster_whisper")
-    voice_provider.addItem("Automatic language detection", "auto")
     voice_form.addRow("Recognition provider", voice_provider)
     voice_device = QComboBox()
     voice_refresh_devices = QPushButton("REFRESH MICROPHONES")
@@ -1016,6 +1015,9 @@ def main():
         voice_language.addItem(label, code)
     voice_language.setCurrentIndex(max(0, voice_language.findData(audience_settings.source_language)))
     voice_form.addRow("Spoken language", voice_language)
+    voice_targets = QLineEdit("en,lg,sw")
+    voice_targets.setPlaceholderText("Target language codes, comma-separated")
+    voice_form.addRow("Audience translation languages", voice_targets)
     openai_key = QLineEdit()
     openai_key.setEchoMode(QLineEdit.EchoMode.Password)
     openai_key.setPlaceholderText("Paste OpenAI API key — stored in Windows Credential Manager")
@@ -1069,6 +1071,9 @@ def main():
     voice_transcriber = [None]
     voice_temp_files = []
     voice_last_language = [str(voice_language.currentData() or "auto")]
+    voice_translations = [{}]
+    voice_reference_label = QLabel("Bible reference detection: waiting for speech")
+    voice_layout.addWidget(voice_reference_label)
 
     def refresh_voice_devices():
         voice_device.clear()
@@ -1102,14 +1107,23 @@ def main():
 
     def make_voice_transcriber():
         provider = voice_provider.currentData()
-        lang = str(voice_language.currentData() or "auto")
         if provider == "openai":
             if openai_key.text().strip():
                 save_voice_api_key()
-            return OpenAIWhisperTranscriber(model="whisper-1")
+            transcriber = OpenAIWhisperTranscriber(model="whisper-1")
+            if not transcriber.api_key:
+                raise RuntimeError("Save an OpenAI API key in the box above before starting online recognition.")
+            return transcriber
         if provider == "vosk":
-            return VoskTranscriber(vosk_path.text().strip())
+            model_dir = Path(vosk_path.text().strip())
+            if not model_dir.is_dir():
+                raise RuntimeError("Choose an unpacked Vosk language model folder first.")
+            return VoskTranscriber(model_dir)
         if provider == "faster_whisper":
+            try:
+                import faster_whisper
+            except ImportError as exc:
+                raise RuntimeError("Offline Whisper is not installed. Install K2VORA with its full requirements first.") from exc
             return FasterWhisperTranscriber(model_size=whisper_model.currentText())
         raise ValueError("Select OpenAI, Vosk or offline Whisper as the recognition provider.")
 
@@ -1129,10 +1143,16 @@ def main():
             wav.writeframes(audio_bytes)
         transcriber = voice_transcriber[0]
         lang = str(voice_language.currentData() or "auto")
+        selected_mode = str(language_mode.currentData())
+        targets = [code.strip() for code in voice_targets.text().split(",") if code.strip()]
         def run_transcription():
             try:
                 result = transcriber.transcribe(path, lang)
-                voice_results.put(("ok", result, path))
+                translations = {}
+                if selected_mode == AudienceLanguageMode.MULTILINGUAL.value:
+                    translator = OpenAITextTranslator()
+                    translations = translator.translate(result.text, result.language, targets)
+                voice_results.put(("ok", (result, translations), path))
             except Exception as exc:
                 voice_results.put(("error", str(exc), path))
         threading.Thread(target=run_transcription, daemon=True, name="K2VORA-VoiceWorker").start()
@@ -1159,18 +1179,26 @@ def main():
                 except Exception:
                     pass
                 if kind == "ok":
-                    transcript = payload
+                    transcript, translations = payload
                     existing = voice_transcript.toPlainText().strip()
                     voice_transcript.setPlainText((existing + "\\n" if existing else "") + transcript.text)
-                    voice_last_language[0] = transcript.language or str(voice_language.currentData() or "und")
+                    voice_last_language[0] = (transcript.language if transcript.language not in ("", "und")
+                                              else str(voice_language.currentData() or "und"))
+                    voice_translations[0] = translations
+                    reference = detect_bible_reference(transcript.text)
+                    if reference:
+                        book, chapter, verse = reference
+                        voice_reference_label.setText(f"Bible reference detected: {book} {chapter}:{verse} · confirm the edition in Bible Library.")
+                    else:
+                        voice_reference_label.setText("Bible reference detection: no numeric reference in this segment")
                     voice_status.setText(
                         f"Recognized · language: {voice_last_language[0]} · provider: {transcript.provider} · "
-                        f"microphone dropped chunks: {voice_capture.dropped_chunks if voice_capture else 0}"
+                        f"translations: {len(translations)} · microphone dropped chunks: {voice_capture.dropped_chunks if voice_capture else 0}"
                     )
                     try:
                         mode = str(language_mode.currentData())
                         publish_audience_update(root / "public_portal", transcript.text,
-                                                 voice_last_language[0], mode, {})
+                                                 voice_last_language[0], mode, translations)
                     except Exception as exc:
                         voice_status.setText("Transcript recognized; audience publish failed: " + str(exc))
                 else:
@@ -1229,7 +1257,7 @@ def main():
             return
         try:
             publish_audience_update(root / "public_portal", text, voice_last_language[0],
-                                    str(language_mode.currentData()), {})
+                                    str(language_mode.currentData()), voice_translations[0])
             voice_status.setText("Transcript published to local audience-live.json. Upload/sync the portal folder to make it public.")
         except Exception as exc:
             QMessageBox.warning(window, "Audience publish failed", str(exc))
