@@ -151,57 +151,94 @@ class FasterWhisperTranscriber:
 
 
 class MicrophoneCapture:
-    """Bounded microphone capture; oldest audio is dropped to preserve live latency."""
+    """Bounded, restart-safe microphone capture; drops oldest audio to preserve low latency."""
     def __init__(self, sample_rate: int = 16000, channels: int = 1, max_chunks: int = 25,
-                 device=None):
+                 device=None, stream_factory=None):
+        if sample_rate < 8000 or channels < 1 or max_chunks < 2:
+            raise ValueError("Microphone sample rate, channels and queue size must be valid.")
         self.sample_rate, self.channels, self.max_chunks, self.device = sample_rate, channels, max_chunks, device
-        self._queue: queue.Queue = queue.Queue(maxsize=max_chunks)
+        self.stream_factory = stream_factory
+        self._queue: queue.Queue[bytes] = queue.Queue(maxsize=max_chunks)
         self._stream = None
+        self._accepting = False
+        self._lock = threading.RLock()
         self.dropped_chunks = 0
         self.last_error = None
 
-    def start(self):
-        if self._stream is not None:
-            return
-        try:
-            import sounddevice as sd
-        except ImportError as exc:
-            raise RuntimeError("Install sounddevice to capture a microphone.") from exc
-        def callback(indata, frames, time_info, status):
-            if status:
-                self.last_error = str(status)
-            data = bytes(indata)
-            try:
-                self._queue.put_nowait(data)
-            except queue.Full:
-                try:
-                    self._queue.get_nowait()
-                    self.dropped_chunks += 1
-                except queue.Empty:
-                    pass
-                try:
-                    self._queue.put_nowait(data)
-                except queue.Full:
-                    self.dropped_chunks += 1
-        self._stream = sd.RawInputStream(samplerate=self.sample_rate, channels=self.channels,
-                                         dtype="int16", blocksize=1600, device=self.device,
-                                         callback=callback)
-        self._stream.start()
+    @property
+    def running(self) -> bool:
+        with self._lock:
+            return self._stream is not None and self._accepting
 
-    def read_chunk(self, timeout: float = 1.0) -> bytes:
-        return self._queue.get(timeout=timeout)
-
-    def stop(self):
-        stream, self._stream = self._stream, None
-        if stream is not None:
-            stream.stop()
-            stream.close()
+    def _discard_pending(self):
         while True:
             try:
                 self._queue.get_nowait()
             except queue.Empty:
                 break
 
+    def start(self):
+        with self._lock:
+            if self._stream is not None:
+                return
+            self._discard_pending()
+            self.last_error = None
+            self.dropped_chunks = 0
+            def callback(indata, frames, time_info, status):
+                if status:
+                    self.last_error = str(status)
+                with self._lock:
+                    if not self._accepting:
+                        return
+                data = bytes(indata)
+                try:
+                    self._queue.put_nowait(data)
+                except queue.Full:
+                    try:
+                        self._queue.get_nowait()
+                        self.dropped_chunks += 1
+                    except queue.Empty:
+                        pass
+                    try:
+                        self._queue.put_nowait(data)
+                    except queue.Full:
+                        self.dropped_chunks += 1
+            try:
+                if self.stream_factory is None:
+                    import sounddevice as sd
+                    factory = sd.RawInputStream
+                else:
+                    factory = self.stream_factory
+                stream = factory(samplerate=self.sample_rate, channels=self.channels,
+                                 dtype="int16", blocksize=1600, device=self.device,
+                                 callback=callback)
+                self._accepting = True
+                stream.start()
+                self._stream = stream
+            except Exception as exc:
+                self._accepting = False
+                try:
+                    if "stream" in locals():
+                        stream.close()
+                except Exception:
+                    pass
+                self._stream = None
+                self.last_error = str(exc)
+                raise RuntimeError(f"Microphone could not be opened: {exc}") from exc
+
+    def read_chunk(self, timeout: float = 1.0) -> bytes:
+        return self._queue.get(timeout=timeout)
+
+    def stop(self):
+        with self._lock:
+            stream, self._stream = self._stream, None
+            self._accepting = False
+        if stream is not None:
+            try:
+                stream.stop()
+            finally:
+                stream.close()
+        self._discard_pending()
 
 def transcribe_for_audience(transcriber: Transcriber, audio_path: str | Path,
                             source_language: str = "auto", mode: str = "single_language",
