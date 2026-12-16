@@ -1631,6 +1631,7 @@ def main():
             ministry_db.add_member(member_name.text(), member_number.text(), member_phone.text(), member_email.text())
             member_name.clear(); member_number.clear(); member_phone.clear(); member_email.clear()
             refresh_members()
+            refresh_attendance_members()
             refresh_assignments()
         except Exception as exc:
             QMessageBox.warning(window, "Member not saved", str(exc))
@@ -1716,8 +1717,11 @@ def main():
     attendance_layout = QVBoxLayout(attendance_page)
     attendance_form = QFormLayout()
     attendee_name = QLineEdit()
+    attendance_member = QComboBox()
+    attendance_member.addItem("Guest / not linked to a member", None)
     service_name = QLineEdit()
     attendance_form.addRow("Attendee name", attendee_name)
+    attendance_form.addRow("Link to member (optional)", attendance_member)
     attendance_form.addRow("Service / meeting", service_name)
     attendance_add = QPushButton("RECORD ATTENDANCE")
     attendance_form.addRow(attendance_add)
@@ -1725,6 +1729,18 @@ def main():
     attendance_table.setHorizontalHeaderLabels(["ID", "Attendee", "Service", "Date/time"])
     attendance_layout.addLayout(attendance_form)
     attendance_layout.addWidget(attendance_table)
+    def refresh_attendance_members():
+        selected = attendance_member.currentData()
+        attendance_member.clear()
+        attendance_member.addItem("Guest / not linked to a member", None)
+        with ministry_db.session() as db:
+            members = db.execute("SELECT id,full_name FROM members ORDER BY full_name").fetchall()
+        for member in members:
+            attendance_member.addItem(member["full_name"], member["id"])
+        if selected is not None:
+            index = attendance_member.findData(selected)
+            if index >= 0:
+                attendance_member.setCurrentIndex(index)
     def refresh_attendance():
         with ministry_db.session() as db:
             rows = db.execute("SELECT id,attendee_name,service_name,attended_at FROM attendance ORDER BY id DESC LIMIT 500").fetchall()
@@ -1734,7 +1750,9 @@ def main():
                 attendance_table.setItem(i, j, QTableWidgetItem(str(value or "")))
     def add_attendance_ui():
         try:
-            ministry_db.record_attendance(attendee_name.text(), service_name.text())
+            selected_name = attendance_member.currentText() if attendance_member.currentData() is not None else ""
+            name = attendee_name.text().strip() or selected_name
+            ministry_db.record_attendance(name, service_name.text(), attendance_member.currentData())
             attendee_name.clear(); refresh_attendance()
         except Exception as exc:
             QMessageBox.warning(window, "Attendance not saved", str(exc))
@@ -1905,6 +1923,7 @@ def main():
     backup_button.clicked.connect(create_full_backup)
     tabs.addTab(admin_page, "Administration & Finance")
     refresh_members()
+    refresh_attendance_members()
     refresh_departments()
     refresh_assignments()
     refresh_attendance()
