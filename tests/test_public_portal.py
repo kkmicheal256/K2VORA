@@ -47,6 +47,8 @@ class PublicPortalTests(unittest.TestCase):
             self.assertIn('fetch("audience-live.json?ts="+Date.now()', viewer)
             self.assertIn("message.textContent=data.original_text", viewer)
             self.assertNotIn("innerHTML", viewer)
+            self.assertIn('id="audience-language"', viewer)
+            self.assertIn("renderMessage()", viewer)
             self.assertIn('"viewer.html"', Path(result["manifest"]).read_text(encoding="utf-8"))
 
     def test_publishes_manual_audience_message_and_suppresses_translation(self):
