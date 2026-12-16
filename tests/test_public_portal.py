@@ -45,7 +45,7 @@ class PublicPortalTests(unittest.TestCase):
             )
             viewer = Path(result["viewer_html"]).read_text(encoding="utf-8")
             self.assertIn('fetch("audience-live.json?ts="+Date.now()', viewer)
-            self.assertIn("message.textContent=data.original_text", viewer)
+            self.assertIn("message.textContent=translated || liveData.original_text", viewer)
             self.assertNotIn("innerHTML", viewer)
             self.assertIn('id="audience-language"', viewer)
             self.assertIn("renderMessage()", viewer)
