@@ -729,6 +729,7 @@ def main():
             stream_status.setText("Stream error: " + str(exc))
 
     def start_stream():
+        nonlocal audio_stream_clock
         try:
             output.show()
             frame = output.canvas.grab().toImage()
@@ -753,9 +754,11 @@ def main():
             stream_status.setText("Not streaming: " + str(exc))
 
     def stop_stream():
+        nonlocal audio_stream_clock
         stream_timer.stop()
         if audio_stream_clock is not None:
             audio_stream_clock.stop()
+            audio_stream_clock = None
         stream_output.stop()
         stream_status.setText("Stream stopped.")
 
