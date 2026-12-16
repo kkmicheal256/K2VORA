@@ -377,6 +377,7 @@ def main():
     media_timer = QTimer(window)
     media_timer.setInterval(33)
     latest_media_image = None
+    program_media_live = False
 
     def refresh_media_choices():
         selected = media_choice.currentData()
@@ -389,10 +390,11 @@ def main():
         media_choice.blockSignals(False)
 
     def clear_media():
-        nonlocal latest_media_image
+        nonlocal latest_media_image, program_media_live
         media_timer.stop()
         camera_input.close()
         latest_media_image = None
+        program_media_live = False
         graphics_preview.set_media_image(None)
         graphics_status.setText("Using built-in animated scene.")
 
@@ -442,24 +444,20 @@ def main():
             QMessageBox.warning(window, "Camera unavailable", str(exc))
 
     def update_media_frame():
+        nonlocal latest_media_image
         frame = camera_input.read_frame()
         if frame is None:
             return
         height, width, channels = frame.shape
         image = QImage(frame.data, width, height, channels * width, QImage.Format.Format_BGR888).copy()
-        nonlocal latest_media_image
         latest_media_image = image
         graphics_preview.set_media_image(image)
+        if program_media_live:
+            output.canvas.set_media_image(image)
 
     def take_preview_to_program():
-        output.set_settings(current_graphics_settings())
-        output.canvas.set_media_image(latest_media_image)
-        output.transition()
-        if not output.isVisible():
-            output.show()
-        graphics_status.setText("Preview taken to program output.")
-
-    def take_preview_to_program():
+        nonlocal program_media_live
+        program_media_live = True
         output.set_settings(current_graphics_settings())
         output.canvas.set_media_image(latest_media_image)
         output.transition()
