@@ -23,7 +23,7 @@ def main():
             QLabel, QLineEdit, QPushButton, QFileDialog, QTableWidget,
             QTableWidgetItem, QMessageBox, QTabWidget, QFormLayout,
             QTextEdit, QComboBox, QGroupBox, QSpinBox, QCheckBox,
-            QSlider, QProgressBar
+            QSlider, QProgressBar, QInputDialog
         )
     except ImportError:
         print("K2VORA desktop requires PySide6. Install requirements.txt first.")
@@ -51,6 +51,46 @@ def main():
 
     app = QApplication(sys.argv)
     app.setApplicationName("K2VORA")
+    from .auth import AuthStore, ROLES
+    auth_store = AuthStore(root / "users.sqlite")
+    if not auth_store.has_users():
+        username, ok = QInputDialog.getText(None, "K2VORA first-time setup",
+                                            "Create administrator username:")
+        if not ok:
+            return 0
+        password, ok = QInputDialog.getText(None, "K2VORA first-time setup",
+                                             "Create a strong password (12+ characters):",
+                                             QLineEdit.EchoMode.Password)
+        if not ok:
+            return 0
+        confirm, ok = QInputDialog.getText(None, "K2VORA first-time setup",
+                                            "Confirm administrator password:",
+                                            QLineEdit.EchoMode.Password)
+        if not ok or password != confirm:
+            QMessageBox.warning(None, "Account setup", "Passwords did not match. Start K2VORA again to retry.")
+            return 1
+        try:
+            auth_store.create_user(username, password, "admin")
+        except Exception as exc:
+            QMessageBox.warning(None, "Account setup failed", str(exc))
+            return 1
+        auth_user = auth_store.authenticate(username, password)
+    else:
+        auth_user = None
+        for attempt in range(3):
+            username, ok = QInputDialog.getText(None, "K2VORA sign in", "Username:")
+            if not ok:
+                return 0
+            password, ok = QInputDialog.getText(None, "K2VORA sign in", "Password:",
+                                                 QLineEdit.EchoMode.Password)
+            if not ok:
+                return 0
+            auth_user = auth_store.authenticate(username, password)
+            if auth_user:
+                break
+            QMessageBox.warning(None, "Sign in failed", "Incorrect username or password, or account disabled.")
+        if not auth_user:
+            return 1
     window = QMainWindow()
     window.setWindowTitle("K2VORA — Ministry Studio")
     window.resize(1180, 800)
@@ -1432,7 +1472,7 @@ def main():
     finance_currency = QComboBox()
     finance_currency.addItems(["UGX", "USD", "KES", "TZS", "RWF", "EUR", "GBP"])
     finance_reference = QLineEdit()
-    finance_actor = QLineEdit("Administrator")
+    finance_actor = QLineEdit(auth_user["username"])
     finance_description = QLineEdit()
     finance_form.addRow("Transaction type", finance_kind)
     finance_form.addRow("Category", finance_category)
@@ -1476,6 +1516,41 @@ def main():
     finance_add.clicked.connect(add_finance_ui)
     finance_currency.currentIndexChanged.connect(refresh_finance)
     admin_tabs.addTab(finance_page, "Finance")
+
+    users_page = QWidget()
+    users_layout = QVBoxLayout(users_page)
+    users_form = QFormLayout()
+    new_username = QLineEdit()
+    new_password = QLineEdit()
+    new_password.setEchoMode(QLineEdit.EchoMode.Password)
+    new_role = QComboBox()
+    new_role.addItems(list(ROLES))
+    users_form.addRow("Username", new_username)
+    users_form.addRow("Temporary password (12+ characters)", new_password)
+    users_form.addRow("Role", new_role)
+    create_user_button = QPushButton("CREATE USER")
+    users_form.addRow(create_user_button)
+    users_layout.addLayout(users_form)
+    users_table = QTableWidget(0, 4)
+    users_table.setHorizontalHeaderLabels(["ID", "Username", "Role", "Active"])
+    users_layout.addWidget(users_table)
+    def refresh_users():
+        rows = auth_store.list_users()
+        users_table.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            for j, value in enumerate((row["id"], row["username"], row["role"], row["active"])):
+                users_table.setItem(i, j, QTableWidgetItem(str(value)))
+    def create_user_ui():
+        try:
+            auth_store.create_user(new_username.text(), new_password.text(), new_role.currentText())
+            new_username.clear(); new_password.clear()
+            refresh_users()
+        except Exception as exc:
+            QMessageBox.warning(window, "User not created", str(exc))
+    create_user_button.clicked.connect(create_user_ui)
+    admin_tabs.addTab(users_page, "Users & Roles")
+    admin_tabs.setTabEnabled(admin_tabs.indexOf(users_page), auth_user["role"] == "admin")
+    refresh_users()
     admin_layout.addWidget(admin_tabs, 1)
     tabs.addTab(admin_page, "Administration & Finance")
     refresh_members()
@@ -1484,6 +1559,18 @@ def main():
     refresh_events()
     refresh_finance()
 
+    allowed_tabs = {
+        "admin": None,
+        "operator": {"Church Setup", "Bible Library", "Studio", "Graphics & Backgrounds",
+                     "Public Portal & QR", "Voice Recognition"},
+        "finance": {"Church Setup", "Administration & Finance"},
+        "viewer": {"Church Setup", "Bible Library", "Graphics & Backgrounds", "Public Portal & QR"},
+    }
+    allowed = allowed_tabs.get(auth_user["role"], set())
+    for tab_index in range(tabs.count()):
+        if allowed is not None:
+            tabs.setTabEnabled(tab_index, tabs.tabText(tab_index) in allowed)
+    window.setWindowTitle(f"K2VORA — {profile.church_name or 'Ministry Studio'} · {auth_user['username']}")
     window.setCentralWidget(tabs)
     if profile.church_name:
         window.setWindowTitle(f"K2VORA — {profile.church_name}")
