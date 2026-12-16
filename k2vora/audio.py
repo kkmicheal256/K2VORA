@@ -153,11 +153,6 @@ class AudioInputMixer:
                     continue
                 remaining = frame_count
                 offset = 0
-                # The latest field remains a fallback for callers/tests that
-                # provide a block directly rather than through a device callback.
-                if not channel.pending and channel.latest is not None:
-                    channel.pending.append(channel.latest)
-                    channel.latest = None
                 while remaining > 0 and channel.pending:
                     data = channel.pending.popleft()
                     take = min(remaining, data.shape[0])
