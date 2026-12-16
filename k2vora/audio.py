@@ -21,13 +21,16 @@ class AudioChannel:
     stream: object = None
     latest: object = None
     pending: object = field(default_factory=deque)
+    pending_frames: int = 0
+    dropped_frames: int = 0
 
 
 class AudioInputMixer:
     """Multi-input microphone mixer with gain, mute, pan and peak metering."""
-    def __init__(self, samplerate=48000, channels=2):
+    def __init__(self, samplerate=48000, channels=2, max_pending_seconds=2.0):
         self.samplerate = int(samplerate)
         self.channels = int(channels)
+        self.max_pending_frames = max(1, int(self.samplerate * float(max_pending_seconds)))
         self.inputs = {}
         self._lock = threading.RLock()
         self.monitor_stream = None
@@ -83,7 +86,22 @@ class AudioInputMixer:
                     data[:, 1] *= right
                 processed = np.clip(data, -1.0, 1.0)
                 channel.latest = processed
-                channel.pending.append(processed.copy())
+                chunk = processed.copy()
+                channel.pending.append(chunk)
+                channel.pending_frames += chunk.shape[0]
+                # Keep latency and memory bounded when a device runs faster than
+                # the output clock. Discard oldest samples, retaining live audio.
+                excess = channel.pending_frames - self.max_pending_frames
+                while excess > 0 and channel.pending:
+                    oldest = channel.pending.popleft()
+                    if oldest.shape[0] <= excess:
+                        removed = oldest.shape[0]
+                    else:
+                        removed = excess
+                        channel.pending.appendleft(oldest[removed:].copy())
+                    channel.pending_frames -= removed
+                    channel.dropped_frames += removed
+                    excess -= removed
         channel.stream = sd.InputStream(device=channel.device,
                                         samplerate=self.samplerate,
                                         channels=1, dtype="float32",
@@ -110,6 +128,7 @@ class AudioInputMixer:
         channel.latest = None
         with self._lock:
             channel.pending.clear()
+            channel.pending_frames = 0
         channel.peak = 0.0
 
     def stop_all(self):
@@ -150,6 +169,7 @@ class AudioInputMixer:
             for channel in self.inputs.values():
                 if channel.muted:
                     channel.pending.clear()
+                    channel.pending_frames = 0
                     channel.latest = None
                     continue
                 remaining = frame_count
@@ -157,6 +177,7 @@ class AudioInputMixer:
                 while remaining > 0 and channel.pending:
                     data = channel.pending.popleft()
                     take = min(remaining, data.shape[0])
+                    channel.pending_frames = max(0, channel.pending_frames - take)
                     if data.ndim == 1:
                         data = data[:, None]
                     width = min(self.channels, data.shape[1])
@@ -164,7 +185,9 @@ class AudioInputMixer:
                     offset += take
                     remaining -= take
                     if take < data.shape[0]:
-                        channel.pending.appendleft(data[take:].copy())
+                        remainder = data[take:].copy()
+                        channel.pending.appendleft(remainder)
+                        channel.pending_frames += remainder.shape[0]
                 # Any unfilled samples remain silence for this channel.
         return np.clip(mixed, -1.0, 1.0)
 
