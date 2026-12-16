@@ -439,7 +439,7 @@ def main():
         graphics_preview.set_media_image(image)
         output.canvas.set_media_image(image)
 
-    media_import.clicked.connect(import_media_asset)
+    def take_preview_to_program():\n        output.set_settings(current_graphics_settings())\n        output.canvas.set_media_image(latest_media_image)\n        output.transition()\n        if not output.isVisible():\n            output.show()\n        graphics_status.setText("Preview taken to program output.")\n\n    take_preview_button.clicked.connect(take_preview_to_program)\n    media_import.clicked.connect(import_media_asset)
     media_choice.currentIndexChanged.connect(select_media)
     camera_start.clicked.connect(start_camera)
     camera_stop.clicked.connect(clear_media)
