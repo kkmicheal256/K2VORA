@@ -716,6 +716,13 @@ def main():
     audio_stream_clock = None
 
     def push_stream_frame():
+        if audio_stream_clock is not None and audio_stream_clock.last_error is not None:
+            error = audio_stream_clock.last_error
+            stream_timer.stop()
+            audio_stream_clock.stop()
+            stream_output.stop()
+            stream_status.setText("Audio stream clock failed: " + str(error))
+            return
         if not stream_output.running:
             stream_timer.stop()
             stream_status.setText("FFmpeg stream stopped.")
@@ -759,8 +766,14 @@ def main():
         if audio_stream_clock is not None:
             audio_stream_clock.stop()
             audio_stream_clock = None
+        sent = stream_output.audio_chunks_sent
+        dropped = stream_output.audio_chunks_dropped
+        high_water = stream_output.audio_queue_high_water
         stream_output.stop()
-        stream_status.setText("Stream stopped.")
+        if sent or dropped or high_water:
+            stream_status.setText(f"Stream stopped · audio blocks sent: {sent} · dropped: {dropped} · queue peak: {high_water}")
+        else:
+            stream_status.setText("Stream stopped.")
 
     stream_start.clicked.connect(start_stream)
     stream_stop.clicked.connect(stop_stream)
