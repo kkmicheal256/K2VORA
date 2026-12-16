@@ -667,6 +667,20 @@ def main():
     stream_output = FFmpegStreamOutput()
     stream_timer = QTimer(window)
     stream_timer.setInterval(40)
+    stream_audio_timer = QTimer(window)
+    stream_audio_timer.setInterval(20)
+
+    def push_stream_audio():
+        if not stream_output.running:
+            stream_audio_timer.stop()
+            return
+        try:
+            mixed = audio_mixer.mix_latest(consume=True)
+            if mixed.size:
+                stream_output.write_audio(mixed.astype("float32", copy=False).tobytes())
+        except Exception as exc:
+            stream_audio_timer.stop()
+            stream_status.setText("Audio stream error: " + str(exc))
 
     def push_stream_frame():
         if not stream_output.running:
@@ -685,21 +699,30 @@ def main():
         try:
             output.show()
             frame = output.canvas.grab().toImage()
-            stream_output.start(stream_url.text().strip(), frame.width(), frame.height(), fps=25)
+            audio_active = any(channel.stream is not None for channel in audio_mixer.inputs.values())
+            if audio_active:
+                stream_output.start_av(stream_url.text().strip(), frame.width(), frame.height(),
+                                       fps=25, samplerate=audio_mixer.samplerate,
+                                       audio_channels=audio_mixer.channels)
+                stream_audio_timer.start()
+                stream_status.setText("Streaming program video and mixed microphone audio to RTMP.")
+            else:
+                stream_output.start(stream_url.text().strip(), frame.width(), frame.height(), fps=25)
+                stream_status.setText("Streaming program video only. Start audio inputs before streaming to include audio.")
             stream_timer.start()
-            stream_status.setText("Sending K2VORA program output to the configured RTMP destination.")
         except Exception as exc:
             QMessageBox.warning(window, "Stream could not start", str(exc))
             stream_status.setText("Not streaming: " + str(exc))
 
     def stop_stream():
         stream_timer.stop()
+        stream_audio_timer.stop()
         stream_output.stop()
         stream_status.setText("Stream stopped.")
 
     stream_start.clicked.connect(start_stream)
     stream_stop.clicked.connect(stop_stream)
-    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), stream_timer.stop(), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all(), audio_mixer.stop_monitor()))
+    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), stream_timer.stop(), stream_audio_timer.stop(), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all(), audio_mixer.stop_monitor()))
 
     # Direct Bible-library connection: select a licensed local edition and send a verse.
     bible_box=QGroupBox("Bible Library → Live Broadcast")
