@@ -11,6 +11,10 @@ on:
       - "installer/**"
       - ".github/workflows/windows-build.yml"
 
+concurrency:
+  group: k2vora-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-and-package:
     runs-on: windows-latest
