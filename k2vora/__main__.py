@@ -491,7 +491,7 @@ def main():
             output.canvas.set_media_image(program_image)
 
     def take_preview_to_program():
-        nonlocal program_media_live, program_camera_index
+        nonlocal program_media_live, program_camera_index, camera_transition_from, camera_transition_progress
         program_media_live = True
         program_camera_index = camera_choice.currentData() if camera_switcher.captures else None
         output.set_settings(current_graphics_settings())
