@@ -130,6 +130,20 @@ class AudioInputMixer:
                     channel.latest = None
             return np.clip(mixed, -1.0, 1.0)
 
+    def stream_block(self, frame_count):
+        """Return one fixed-duration PCM block; pad missing capture with silence.
+
+        This keeps the raw FFmpeg audio input advancing even when a microphone
+        callback has not delivered a fresh block during this mixer tick.
+        """
+        frame_count = max(1, int(frame_count))
+        mixed = self.mix_latest(consume=True)
+        block = np.zeros((frame_count, self.channels), dtype=np.float32)
+        if mixed.size:
+            count = min(frame_count, mixed.shape[0])
+            block[:count, :min(self.channels, mixed.shape[1])] = mixed[:count, :self.channels]
+        return block
+
     def start_monitor(self, device=None):
         """Play the mixed microphone signal to a selected/default output device."""
         import sounddevice as sd
