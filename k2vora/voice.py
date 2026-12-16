@@ -57,7 +57,7 @@ class OpenAIWhisperTranscriber:
     """Online transcription through the OpenAI audio transcription endpoint."""
     endpoint = "https://api.openai.com/v1/audio/transcriptions"
 
-    def __init__(self, api_key: str | None = None, model: str = "gpt-4o-mini-transcribe",
+    def __init__(self, api_key: str | None = None, model: str = "whisper-1",
                  timeout: int = 90, opener=None):
         self.api_key = (api_key if api_key is not None else get_openai_api_key()).strip()
         self.model, self.timeout = model, timeout
@@ -70,7 +70,7 @@ class OpenAIWhisperTranscriber:
         if not path.is_file():
             raise FileNotFoundError(path)
         boundary = "K2VORA" + uuid.uuid4().hex
-        fields = [("model", self.model)]
+        fields = [("model", self.model), ("response_format", "verbose_json")]
         if language and language != "auto":
             fields.append(("language", language))
         body = bytearray()
@@ -89,7 +89,10 @@ class OpenAIWhisperTranscriber:
         except Exception as exc:
             raise RuntimeError(f"Online speech transcription failed: {exc}") from exc
         text = str(data.get("text", "")).strip()
-        detected = str(data.get("language", language if language != "auto" else "und"))
+        detected = str(data.get("language", language if language != "auto" else "und")).lower()
+        detected = {"english":"en","luganda":"lg","swahili":"sw","tajik":"tg",
+                    "french":"fr","spanish":"es","arabic":"ar","portuguese":"pt",
+                    "hindi":"hi","chinese":"zh","runyankole":"nyn"}.get(detected, detected)
         if not text:
             raise RuntimeError("The speech provider returned an empty transcript.")
         return Transcript(text, detected, self.model)
@@ -214,3 +217,58 @@ def transcribe_for_audience(transcriber: Transcriber, audio_path: str | Path,
         raise ValueError("Unsupported audience language mode")
     return {"original_text": transcript.text, "source_language": transcript.language,
             "mode": mode, "translations": translations, "provider": transcript.provider}
+
+
+
+class OpenAITextTranslator:
+    """Translate one transcript into independently selected audience languages."""
+    endpoint = "https://api.openai.com/v1/chat/completions"
+
+    def __init__(self, api_key: str | None = None, model: str = "gpt-4o-mini", opener=None):
+        self.api_key = (api_key if api_key is not None else get_openai_api_key()).strip()
+        self.model = model
+        self.opener = opener or urllib.request.urlopen
+
+    def translate(self, text: str, source_language: str, target_languages: list[str]) -> dict[str, str]:
+        targets = list(dict.fromkeys(code.strip().lower() for code in target_languages if code.strip()))
+        if not targets:
+            return {}
+        if not self.api_key:
+            raise RuntimeError("Multilingual translation requires an OpenAI key saved in Windows Credential Manager.")
+        if not text.strip():
+            return {}
+        prompt = (
+            "Translate the supplied spoken church-service transcript into each requested target language. "
+            "Return only a JSON object whose keys are the exact language codes and whose values are translations. "
+            "Preserve Bible references, names, meaning and respectful religious wording. Do not add commentary. "
+            f"Source language: {source_language}. Target language codes: {', '.join(targets)}. "
+            f"Transcript: {text}"
+        )
+        payload = json.dumps({
+            "model": self.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "response_format": {"type": "json_object"},
+            "temperature": 0.1,
+        }).encode("utf-8")
+        request = urllib.request.Request(self.endpoint, data=payload, headers={
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        })
+        try:
+            with self.opener(request, timeout=60) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            content = data["choices"][0]["message"]["content"]
+            decoded = json.loads(content)
+            return {code: str(decoded[code]).strip() for code in targets
+                    if code in decoded and str(decoded[code]).strip()}
+        except Exception as exc:
+            raise RuntimeError(f"Translation failed: {exc}") from exc
+
+
+def detect_bible_reference(text: str) -> tuple[str, int, int] | None:
+    """Detect common spoken/transcribed numeric references such as John 3:16."""
+    import re
+    match = re.search(r"\b((?:[1-3]\s*)?[A-Za-z][A-Za-z ]{1,24}?)\s+(\d{1,3})\s*[:.]\s*(\d{1,3})\b", text)
+    if not match:
+        return None
+    return match.group(1).strip(), int(match.group(2)), int(match.group(3))
