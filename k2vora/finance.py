@@ -123,6 +123,13 @@ class MinistryDatabase:
             raise ValueError("Transaction kind must be income or expense.")
         if not category.strip() or not currency.strip() or not actor.strip():
             raise ValueError("Category, currency and recording user are required.")
+        currency_code = currency.strip().upper()
+        try:
+            decimal_amount = Decimal(str(amount))
+        except InvalidOperation as exc:
+            raise ValueError("Enter a valid amount.") from exc
+        if currency_code in {"UGX", "TZS", "RWF"} and decimal_amount.as_tuple().exponent < 0:
+            raise ValueError(f"{currency_code} amounts must be whole currency units.")
         minor = self.amount_to_minor(amount)
         now = _now()
         with self.session() as db:
