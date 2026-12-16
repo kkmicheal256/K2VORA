@@ -1,0 +1,44 @@
+name: K2VORA Windows build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, rebuild-from-spec]
+    paths:
+      - "k2vora/**"
+      - "tests/**"
+      - "requirements.txt"
+      - "tools/**"
+      - ".github/workflows/windows-build.yml"
+
+jobs:
+  test-and-package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: "x64"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Compile source
+        run: python -m compileall -q k2vora tests tools
+      - name: Run unit tests
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -v
+      - name: Verify Qt runtime
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tools/check_pyside6.py
+      - name: Build application folder
+        run: |
+          pip install pyinstaller
+          pyinstaller --noconfirm --clean --windowed --onedir --name K2VORA --collect-all PySide6 tools/k2vora_entry.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: K2VORA-Windows-development-build
+          path: dist/K2VORA/
+          if-no-files-found: error
