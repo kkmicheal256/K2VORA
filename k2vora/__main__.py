@@ -1321,6 +1321,8 @@ def main():
             model_dir = Path(vosk_path.text().strip())
             if not model_dir.is_dir():
                 raise RuntimeError("Choose an unpacked Vosk language model folder first.")
+            if str(voice_language.currentData()) == "auto":
+                raise RuntimeError("Vosk models recognize one installed language. Select the language that matches this Vosk model; use Whisper for automatic language detection.")
             return VoskTranscriber(model_dir)
         if provider == "faster_whisper":
             try:
