@@ -40,6 +40,19 @@ class AudioMixerTests(unittest.TestCase):
         self.assertIsNone(channel.latest)
         self.assertEqual(mixer.mix_latest().shape,(0,2))
 
+    def test_stream_block_pads_capture_gaps_with_silence(self):
+        mixer=AudioInputMixer(samplerate=48000,channels=2)
+        channel=mixer.add_input("Mic")
+        channel.latest=np.ones((300,2),dtype=np.float32)*0.5
+        block=mixer.stream_block(960)
+        self.assertEqual(block.shape,(960,2))
+        self.assertTrue(np.allclose(block[:300],0.5))
+        self.assertTrue(np.allclose(block[300:],0.0))
+        self.assertIsNone(channel.latest)
+        silence=mixer.stream_block(960)
+        self.assertEqual(silence.shape,(960,2))
+        self.assertTrue(np.allclose(silence,0.0))
+
     def test_ffmpeg_audio_queue_accepts_pcm_without_blocking(self):
         class RunningProcess:
             def poll(self):
