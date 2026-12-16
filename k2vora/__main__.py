@@ -1821,7 +1821,13 @@ def main():
     finance_layout.addLayout(finance_form)
     finance_layout.addWidget(finance_summary)
     finance_export = QPushButton("EXPORT TRANSACTIONS TO CSV")
-    finance_layout.addWidget(finance_export)
+    finance_receipt_button = QPushButton("SAVE LAST RECEIPT")
+    finance_receipt_button.setEnabled(False)
+    finance_actions = QHBoxLayout()
+    finance_actions.addWidget(finance_export)
+    finance_actions.addWidget(finance_receipt_button)
+    finance_layout.addLayout(finance_actions)
+    finance_last_receipt = [None]
     finance_table = QTableWidget(0, 7)
     finance_table.setHorizontalHeaderLabels(["ID", "Type", "Category", "Amount", "Currency", "Reference", "Date"])
     finance_table.horizontalHeader().setStretchLastSection(True)
@@ -1840,16 +1846,43 @@ def main():
                       row["currency"], row["reference"], row["occurred_at"]]
             for j, value in enumerate(values):
                 finance_table.setItem(i, j, QTableWidgetItem(str(value or "")))
+    def save_finance_receipt():
+        receipt = finance_last_receipt[0]
+        if not receipt:
+            return
+        path, _ = QFileDialog.getSaveFileName(window, "Save transaction receipt", "K2VORA-receipt.txt", "Text files (*.txt)")
+        if not path:
+            return
+        try:
+            Path(path).write_text(receipt, encoding="utf-8")
+            QMessageBox.information(window, "Receipt saved", path)
+        except Exception as exc:
+            QMessageBox.warning(window, "Receipt not saved", str(exc))
     def add_finance_ui():
         try:
-            ministry_db.record_transaction(finance_kind.currentData(), finance_category.text(),
+            transaction_id = ministry_db.record_transaction(finance_kind.currentData(), finance_category.text(),
                 finance_amount.text(), finance_currency.currentText(), finance_actor.text(),
                 finance_reference.text(), finance_description.text())
+            receipt = (
+                "K2VORA MINISTRY TRANSACTION RECEIPT\\n"
+                f"Receipt number: K2V-{transaction_id:08d}\\n"
+                f"Type: {finance_kind.currentData()}\\n"
+                f"Category: {finance_category.text().strip()}\\n"
+                f"Amount: {finance_amount.text().strip()} {finance_currency.currentText()}\\n"
+                f"Reference: {finance_reference.text().strip()}\\n"
+                f"Recorded by: {finance_actor.text().strip()}\\n"
+                f"Description: {finance_description.text().strip()}\\n"
+            )
+            finance_last_receipt[0] = receipt
+            finance_receipt_button.setEnabled(True)
             finance_category.clear(); finance_amount.clear(); finance_reference.clear()
             refresh_finance()
+            QMessageBox.information(window, "Transaction recorded", receipt)
         except Exception as exc:
             QMessageBox.warning(window, "Transaction not saved", str(exc))
     finance_add.clicked.connect(add_finance_ui)
+    finance_export.clicked.connect(export_finance_csv)
+    finance_receipt_button.clicked.connect(save_finance_receipt)
     finance_currency.currentIndexChanged.connect(refresh_finance)
     def export_finance_csv():
         path, _ = QFileDialog.getSaveFileName(window, "Export finance transactions", "k2vora-transactions.csv", "CSV files (*.csv)")
