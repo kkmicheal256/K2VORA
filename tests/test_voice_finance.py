@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from k2vora.voice import (Transcript, transcribe_for_audience, OpenAIWhisperTranscriber,
-                          OpenAITextTranslator, MicrophoneCapture, detect_bible_reference)
+                          OpenAITextTranslator, MicrophoneCapture, detect_bible_reference, whisper_language_hint)
 from k2vora.finance import MinistryDatabase
 
 
@@ -67,6 +67,12 @@ class MicrophoneCaptureTests(unittest.TestCase):
         capture.stop()
 
 class VoiceTests(unittest.TestCase):
+    def test_whisper_language_hints_only_use_supported_codes(self):
+        self.assertEqual(whisper_language_hint("sw"), "sw")
+        self.assertEqual(whisper_language_hint("tg"), "tg")
+        self.assertIsNone(whisper_language_hint("lg"))
+        self.assertIsNone(whisper_language_hint("auto"))
+
     def test_single_language_never_calls_translation(self):
         translator = FakeTranslator()
         result = transcribe_for_audience(FakeTranscriber(), "unused", "auto",
