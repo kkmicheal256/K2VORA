@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QRectF, QPointF
 from PySide6.QtGui import (
-    QColor, QFont, QFontMetrics, QLinearGradient, QRadialGradient,
+    QColor, QFont, QFontMetrics, QLinearGradient, QRadialGradient, QImage,
     QPainter, QPainterPath, QPen, QBrush
 )
 from PySide6.QtWidgets import QWidget
@@ -40,6 +40,48 @@ LAYOUTS = {
     "Announcement": "Clear announcement title and supporting line",
     "Minimal": "Clean centred title with no lower-third emphasis",
 }
+
+
+def compose_camera_transition(old_image, new_image, mode="Fade", progress=1.0):
+    """Compose two QImages for a live camera cut, dissolve, wipe or reveal."""
+    if new_image is None or new_image.isNull():
+        return old_image
+    progress = max(0.0, min(1.0, float(progress)))
+    size = new_image.size()
+    canvas = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
+    canvas.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(canvas)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    if old_image is None or old_image.isNull() or mode == "Instant" or progress >= 1.0:
+        painter.drawImage(0, 0, new_image)
+    else:
+        old_scaled = old_image.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                      Qt.TransformationMode.SmoothTransformation)
+        new_scaled = new_image.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                      Qt.TransformationMode.SmoothTransformation)
+        painter.drawImage(0, 0, old_scaled)
+        if mode == "Fade":
+            painter.setOpacity(progress)
+            painter.drawImage(0, 0, new_scaled)
+        elif mode == "Wipe left":
+            painter.setClipRect(0, 0, int(size.width()*progress), size.height())
+            painter.drawImage(0, 0, new_scaled)
+        elif mode == "Wipe right":
+            width = int(size.width()*progress)
+            painter.setClipRect(size.width()-width, 0, width, size.height())
+            painter.drawImage(0, 0, new_scaled)
+        elif mode == "Soft reveal":
+            radius = max(size.width(), size.height()) * progress * 0.8
+            painter.setClipPath(__import__("PySide6.QtGui", fromlist=["QPainterPath"]).QPainterPath())
+            from PySide6.QtGui import QPainterPath
+            path = QPainterPath()
+            path.addEllipse(size.width()/2-radius, size.height()/2-radius, radius*2, radius*2)
+            painter.setClipPath(path)
+            painter.drawImage(0, 0, new_scaled)
+        else:
+            painter.drawImage(0, 0, new_scaled)
+    painter.end()
+    return canvas
 
 @dataclass
 class GraphicsSettings:
