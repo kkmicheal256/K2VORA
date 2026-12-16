@@ -1112,8 +1112,12 @@ def main():
     voice_temp_files = []
     voice_last_language = [str(voice_language.currentData() or "auto")]
     voice_translations = [{}]
+    voice_reference_pending = [None]
     voice_reference_label = QLabel("Bible reference detection: waiting for speech")
+    voice_reference_load = QPushButton("LOAD DETECTED VERSE INTO BIBLE CONTROLS")
+    voice_reference_load.setEnabled(False)
     voice_layout.addWidget(voice_reference_label)
+    voice_layout.addWidget(voice_reference_load)
 
     def refresh_voice_devices():
         voice_device.clear()
@@ -1228,8 +1232,12 @@ def main():
                     reference = detect_bible_reference(transcript.text)
                     if reference:
                         book, chapter, verse = reference
-                        voice_reference_label.setText(f"Bible reference detected: {book} {chapter}:{verse} · confirm the edition in Bible Library.")
+                        voice_reference_pending[0] = reference
+                        voice_reference_load.setEnabled(True)
+                        voice_reference_label.setText(f"Bible reference detected: {book} {chapter}:{verse} · load it, review the verse, then send it to program.")
                     else:
+                        voice_reference_pending[0] = None
+                        voice_reference_load.setEnabled(False)
                         voice_reference_label.setText("Bible reference detection: no numeric reference in this segment")
                     voice_status.setText(
                         f"Recognized · language: {voice_last_language[0]} · provider: {transcript.provider} · "
@@ -1273,6 +1281,35 @@ def main():
         voice_start.setEnabled(True)
         voice_stop.setEnabled(False)
         voice_status.setText("Microphone stopped. Completed transcription jobs may still finish.")
+
+    def load_detected_bible_reference():
+        reference = voice_reference_pending[0]
+        if not reference:
+            return
+        book, chapter, verse = reference
+        for edition_index in range(bible_edition.count()):
+            edition_id = bible_edition.itemData(edition_index)
+            names = library.books(edition_id)
+            matched = next((name for name in names if name.casefold() == book.casefold()), None)
+            if not matched:
+                continue
+            bible_edition.setCurrentIndex(edition_index)
+            bible_book.setCurrentText(matched)
+            chapter_index = bible_chapter.findData(chapter)
+            if chapter_index < 0:
+                voice_reference_label.setText(f"{book} {chapter}:{verse} not found in this edition.")
+                return
+            bible_chapter.setCurrentIndex(chapter_index)
+            verse_index = bible_verse.findData(verse)
+            if verse_index < 0:
+                voice_reference_label.setText(f"{book} {chapter}:{verse} is not present in this edition.")
+                return
+            bible_verse.setCurrentIndex(verse_index)
+            voice_reference_label.setText(f"Loaded {book} {chapter}:{verse} from {bible_edition.currentText()}. Review it and use SEND SELECTED VERSE TO LIVE OUTPUT.")
+            return
+        voice_reference_label.setText(f"{book} was not found in the imported Bible editions.")
+
+    voice_reference_load.clicked.connect(load_detected_bible_reference)
 
     def send_voice_to_graphics():
         text = voice_transcript.toPlainText().strip()
