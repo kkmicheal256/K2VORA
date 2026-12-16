@@ -26,7 +26,7 @@ def main():
             QLabel, QLineEdit, QPushButton, QFileDialog, QTableWidget,
             QTableWidgetItem, QMessageBox, QTabWidget, QFormLayout,
             QTextEdit, QComboBox, QGroupBox, QSpinBox, QCheckBox,
-            QSlider, QProgressBar, QInputDialog
+            QSlider, QProgressBar, QInputDialog, QListWidget, QListWidgetItem
         )
     except ImportError:
         print("K2VORA desktop requires PySide6. Install requirements.txt first.")
@@ -1278,9 +1278,34 @@ def main():
     source_language.currentIndexChanged.connect(persist_language_settings)
     language_mode.currentIndexChanged.connect(persist_language_settings)
 
-    voice_targets = QLineEdit(str(voice_saved.get("target_languages", "en,lg,sw")))
-    voice_targets.setPlaceholderText("Target language codes, comma-separated")
-    voice_form.addRow("Audience translation languages", voice_targets)
+    saved_targets = voice_saved.get("target_languages", ["en", "lg", "sw"])
+    if isinstance(saved_targets, str):
+        saved_targets = [code.strip() for code in saved_targets.split(",") if code.strip()]
+    saved_targets = {str(code).strip().lower() for code in saved_targets}
+    voice_targets = QListWidget()
+    voice_targets.setMaximumHeight(150)
+    target_language_options = [
+        ("English", "en"), ("Luganda", "lg"), ("Swahili", "sw"),
+        ("Runyankole", "nyn"), ("Lusoga", "xog"), ("Acholi", "ach"),
+        ("Ateso", "teo"), ("Tajik", "tg"), ("Arabic", "ar"),
+        ("French", "fr"), ("Portuguese", "pt"), ("Spanish", "es"),
+        ("Chinese", "zh"), ("Hindi", "hi")
+    ]
+    for language_label, language_code in target_language_options:
+        item = QListWidgetItem(language_label)
+        item.setData(Qt.ItemDataRole.UserRole, language_code)
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        item.setCheckState(Qt.CheckState.Checked if language_code in saved_targets
+                           else Qt.CheckState.Unchecked)
+        voice_targets.addItem(item)
+    voice_form.addRow("Select audience translation languages", voice_targets)
+
+    def selected_target_languages():
+        return [
+            str(voice_targets.item(index).data(Qt.ItemDataRole.UserRole))
+            for index in range(voice_targets.count())
+            if voice_targets.item(index).checkState() == Qt.CheckState.Checked
+        ]
     openai_key = QLineEdit()
     openai_key.setEchoMode(QLineEdit.EchoMode.Password)
     openai_key.setPlaceholderText("Paste OpenAI API key — stored in Windows Credential Manager")
@@ -1445,7 +1470,7 @@ def main():
         transcriber = voice_transcriber[0]
         lang = str(voice_language.currentData() or "auto")
         selected_mode = str(language_mode.currentData())
-        targets = [code.strip() for code in voice_targets.text().split(",") if code.strip()]
+        targets = selected_target_languages()
         def run_transcription():
             try:
                 result = transcriber.transcribe(path, lang)
@@ -1683,7 +1708,7 @@ def main():
         try:
             voice_settings_path.write_text(json.dumps({
                 "provider": str(voice_provider.currentData() or "openai"),
-                "target_languages": voice_targets.text().strip(),
+                "target_languages": selected_target_languages(),
                 "vosk_model_path": vosk_path.text().strip(),
                 "whisper_model": whisper_model.currentText(),
                 "speech_rate": tts_rate.value(),
@@ -1691,7 +1716,7 @@ def main():
         except Exception as exc:
             voice_status.setText("Could not save voice preferences: " + str(exc))
     voice_provider.currentIndexChanged.connect(save_voice_settings)
-    voice_targets.textChanged.connect(save_voice_settings)
+    voice_targets.itemChanged.connect(save_voice_settings)
     vosk_path.textChanged.connect(save_voice_settings)
     whisper_model.currentTextChanged.connect(save_voice_settings)
     tts_rate.valueChanged.connect(save_voice_settings)
