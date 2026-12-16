@@ -260,14 +260,15 @@ class MicrophoneCapture:
 
 def transcribe_for_audience(transcriber: Transcriber, audio_path: str | Path,
                             source_language: str = "auto", mode: str = "single_language",
-                            translator=None) -> dict:
+                            translator=None, target_languages: list[str] | None = None) -> dict:
     """Transcribe original speech; only invoke a translator in multilingual mode."""
     transcript = transcriber.transcribe(audio_path, source_language)
     translations = {}
     if mode == "multilingual_translation":
         if translator is None:
             raise RuntimeError("Multilingual mode requires a configured translation provider.")
-        translations = dict(translator.translate(transcript.text, transcript.language))
+        translations = dict(translator.translate(transcript.text, transcript.language,
+                                                   list(target_languages or [])))
     elif mode != "single_language":
         raise ValueError("Unsupported audience language mode")
     return {"original_text": transcript.text, "source_language": transcript.language,
