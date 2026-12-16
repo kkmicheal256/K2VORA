@@ -36,6 +36,19 @@ class PublicPortalTests(unittest.TestCase):
             self.assertTrue(Path(result["portal_qr"]).read_bytes().startswith(b"\x89PNG"))
             self.assertTrue(Path(result["download_qr"]).read_bytes().startswith(b"\x89PNG"))
 
+    def test_viewer_is_generated_and_uses_safe_text_rendering(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result = generate_public_portal(
+                self.profile(),
+                PortalSettings("https://church.example.org", "https://download.example.org"),
+                folder,
+            )
+            viewer = Path(result["viewer_html"]).read_text(encoding="utf-8")
+            self.assertIn('fetch("audience-live.json?ts="+Date.now()', viewer)
+            self.assertIn("message.textContent=data.original_text", viewer)
+            self.assertNotIn("innerHTML", viewer)
+            self.assertIn('"viewer.html"', Path(result["manifest"]).read_text(encoding="utf-8"))
+
     def test_publishes_manual_audience_message_and_suppresses_translation(self):
         with tempfile.TemporaryDirectory() as folder:
             path = publish_audience_update(folder, "Welcome to worship", "lg", "single_language",
