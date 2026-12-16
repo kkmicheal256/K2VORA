@@ -279,6 +279,7 @@ def main():
     def current_graphics_settings():
         return GraphicsSettings(
             scene=scene_choice.currentData(),
+            layout=layout_choice.currentText(),
             title=title_text.text(),
             subtitle=subtitle_text.text(),
             font_family=font_choice.currentText(),
