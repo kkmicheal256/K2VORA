@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from k2vora.voice import (Transcript, transcribe_for_audience, OpenAIWhisperTranscriber,
-                          OpenAITextTranslator, detect_bible_reference)
+                          OpenAITextTranslator, MicrophoneCapture, detect_bible_reference)
 from k2vora.finance import MinistryDatabase
 
 
@@ -18,6 +18,53 @@ class FakeTranslator:
         self.calls += 1
         return {"lg": "Katonda yayagala nnyo ensi"}
 
+
+class FakeInputStream:
+    def __init__(self, callback, fail_start=False):
+        self.callback = callback
+        self.fail_start = fail_start
+        self.closed = False
+        self.stopped = False
+    def start(self):
+        if self.fail_start:
+            raise RuntimeError("device busy")
+        self.callback(b"\\x01\\x00" * 1600, 1600, None, None)
+    def stop(self): self.stopped = True
+    def close(self): self.closed = True
+
+
+class MicrophoneCaptureTests(unittest.TestCase):
+    def test_capture_start_read_stop_and_restart(self):
+        streams = []
+        def factory(**kwargs):
+            stream = FakeInputStream(kwargs["callback"])
+            streams.append(stream)
+            return stream
+        capture = MicrophoneCapture(max_chunks=3, stream_factory=factory)
+        capture.start()
+        self.assertTrue(capture.running)
+        self.assertEqual(len(capture.read_chunk(timeout=0.1)), 3200)
+        capture.stop()
+        self.assertFalse(capture.running)
+        self.assertTrue(streams[0].closed)
+        capture.start()
+        capture.stop()
+        self.assertTrue(streams[1].closed)
+
+    def test_failed_start_releases_stream_and_allows_retry(self):
+        streams = []
+        def factory(**kwargs):
+            stream = FakeInputStream(kwargs["callback"], fail_start=not streams)
+            streams.append(stream)
+            return stream
+        capture = MicrophoneCapture(stream_factory=factory)
+        with self.assertRaisesRegex(RuntimeError, "device busy"):
+            capture.start()
+        self.assertTrue(streams[0].closed)
+        self.assertFalse(capture.running)
+        capture.start()
+        self.assertTrue(capture.running)
+        capture.stop()
 
 class VoiceTests(unittest.TestCase):
     def test_single_language_never_calls_translation(self):
