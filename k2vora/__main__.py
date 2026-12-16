@@ -1378,8 +1378,9 @@ def main():
         try:
             import keyring
             keyring.set_password("K2VORA", "openai", key)
+            session_api_key[0] = key
             openai_key.clear()
-            voice_status.setText("OpenAI key saved in Windows Credential Manager.")
+            voice_status.setText("OpenAI key saved in Windows Credential Manager and connected to Voice Recognition and K2VORA AI.")
         except Exception as exc:
             QMessageBox.warning(window, "Secure storage unavailable",
                                 "Could not save the key securely. Set K2VORA_OPENAI_API_KEY in the environment instead. " + str(exc))
