@@ -109,8 +109,8 @@ class AudioInputMixer:
         for name in list(self.inputs):
             self.stop(name)
 
-    def mix_latest(self):
-        """Return the sum of latest blocks, clipped to float32 stereo PCM."""
+    def mix_latest(self, consume=False):
+        """Return latest mixed PCM; optionally clear blocks after consuming."""
         with self._lock:
             blocks = [c.latest for c in self.inputs.values()
                       if not c.muted and c.latest is not None]
@@ -118,11 +118,16 @@ class AudioInputMixer:
                 return np.zeros((0, self.channels), dtype=np.float32)
             frames = min(block.shape[0] for block in blocks)
             mixed = np.zeros((frames, self.channels), dtype=np.float32)
-            for block in blocks:
+            for channel in self.inputs.values():
+                block = channel.latest
+                if channel.muted or block is None:
+                    continue
                 data = block[:frames]
                 if data.shape[1] == 1 and self.channels == 2:
                     data = np.repeat(data, 2, axis=1)
                 mixed += data[:, :self.channels]
+                if consume:
+                    channel.latest = None
             return np.clip(mixed, -1.0, 1.0)
 
     def start_monitor(self, device=None):
