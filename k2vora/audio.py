@@ -194,3 +194,65 @@ class AudioInputMixer:
     def meters(self):
         with self._lock:
             return {name: channel.peak for name, channel in self.inputs.items()}
+
+
+class AudioStreamClock:
+    """Drives fixed-size PCM blocks from a monotonic worker-thread clock.
+
+    The callback must be non-blocking. A late tick is rebased instead of
+    emitting a burst of back-to-back blocks that would overload the encoder.
+    """
+    def __init__(self, mixer, write_block, interval=0.02):
+        self.mixer = mixer
+        self.write_block = write_block
+        self.interval = max(0.001, float(interval))
+        self.frame_count = max(1, round(self.mixer.samplerate * self.interval))
+        self._stop_event = threading.Event()
+        self._thread = None
+        self.last_error = None
+        self.blocks_written = 0
+        self.late_ticks = 0
+
+    @property
+    def running(self):
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self):
+        if self.running:
+            return
+        self._stop_event.clear()
+        self.last_error = None
+        self.blocks_written = 0
+        self.late_ticks = 0
+        self._thread = threading.Thread(
+            target=self._run, daemon=True, name="K2VORA-audio-clock"
+        )
+        self._thread.start()
+
+    def _run(self):
+        deadline = time.monotonic()
+        while not self._stop_event.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining > 0 and self._stop_event.wait(remaining):
+                break
+            now = time.monotonic()
+            if now - deadline > self.interval:
+                self.late_ticks += 1
+                deadline = now
+            try:
+                block = self.mixer.stream_block(self.frame_count)
+                self.write_block(block)
+                self.blocks_written += 1
+            except Exception as exc:
+                self.last_error = exc
+                self._stop_event.set()
+                break
+            deadline += self.interval
+
+    def stop(self, timeout=2.0):
+        self._stop_event.set()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=max(0.0, float(timeout)))
+        if thread is not None and not thread.is_alive():
+            self._thread = None
