@@ -26,7 +26,8 @@ def main():
         return 2
 
     from .bible_library import BibleLibrary
-    from .ministry import ChurchProfile, ChurchProfileStore, AudienceLanguageMode
+    from .ministry import (ChurchProfile, ChurchProfileStore, AudienceLanguageMode,
+                           AudienceSettings, AudienceSettingsStore)
     from .public_portal import PortalSettings, PortalSettingsStore, generate_public_portal
     from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS, compose_camera_transition
     from .production import MediaAssetLibrary, CameraInput, CameraSwitcher, FFmpegStreamOutput, VideoStreamClock
@@ -36,6 +37,8 @@ def main():
     library = BibleLibrary(root / "studio.db")
     profile_store = ChurchProfileStore(root / "church-profile.json")
     profile = profile_store.load()
+    audience_store = AudienceSettingsStore(root / "audience-settings.json")
+    audience_settings = audience_store.load()
     portal_store = PortalSettingsStore(root / "portal-settings.json")
     portal_settings = portal_store.load()
     graphics_store = GraphicsSettingsStore(root / "graphics-settings.json")
@@ -204,6 +207,7 @@ def main():
                           AudienceLanguageMode.NO_TRANSLATION.value)
     language_mode.addItem("Multilingual translation",
                           AudienceLanguageMode.MULTILINGUAL.value)
+    language_mode.setCurrentIndex(max(0, language_mode.findData(audience_settings.mode)))
     studio_layout.addWidget(language_mode)
     mode_note = QLabel(
         "No-translation mode is selected: translated output is disabled in the audience payload."
@@ -227,6 +231,7 @@ def main():
         ("Hindi", "hi"), ("Other / provider-defined", "other")
     ]:
         source_language.addItem(language_name, language_code)
+    source_language.setCurrentIndex(max(0, source_language.findData(audience_settings.source_language)))
     studio_layout.addWidget(source_language)
     detection_note = QLabel(
         "Choose a language or leave automatic detection selected. Speech-recognition "
@@ -243,6 +248,20 @@ def main():
                  "A speech-recognition provider must be connected before live detection or transcription works."
         )
     )
+    save_language_settings = QPushButton("SAVE LANGUAGE SETTINGS")
+    language_settings_status = QLabel("Language preferences are loaded from this computer.")
+    def persist_language_settings():
+        try:
+            audience_store.save(AudienceSettings(
+                mode=str(language_mode.currentData()),
+                source_language=str(source_language.currentData())
+            ))
+            language_settings_status.setText("Saved. These choices will be restored next time K2VORA opens.")
+        except Exception as exc:
+            QMessageBox.warning(window, "Language settings not saved", str(exc))
+    save_language_settings.clicked.connect(persist_language_settings)
+    studio_layout.addWidget(save_language_settings)
+    studio_layout.addWidget(language_settings_status)
     tabs.addTab(studio, "Studio")
 
     # Built-in graphics library: procedural animated scenes; no uploaded packs required.
