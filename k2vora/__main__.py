@@ -382,6 +382,7 @@ def main():
     media_timer.setInterval(33)
     latest_media_image = None
     program_media_live = False
+    program_camera_index = None
     camera_transition_from = None
     camera_transition_progress = 1.0
     camera_transition_timer = QTimer(window)
@@ -398,12 +399,13 @@ def main():
         media_choice.blockSignals(False)
 
     def clear_media():
-        nonlocal latest_media_image, program_media_live
+        nonlocal latest_media_image, program_media_live, program_camera_index
         media_timer.stop()
         camera_input.close()
         camera_switcher.close()
         latest_media_image = None
         program_media_live = False
+        program_camera_index = None
         camera_transition_timer.stop()
         camera_transition_from = None
         camera_transition_progress = 1.0
@@ -474,40 +476,51 @@ def main():
         latest_media_image = image
         graphics_preview.set_media_image(image)
         if program_media_live:
+            program_image = image
+            if program_camera_index is not None and camera_switcher.captures:
+                program_frame = camera_switcher.read_frame(program_camera_index)
+                if program_frame is not None:
+                    ph, pw, pc = program_frame.shape
+                    program_image = QImage(program_frame.data, pw, ph, pc * pw,
+                                           QImage.Format.Format_BGR888).copy()
             if camera_transition_progress < 1.0 and camera_transition_from is not None:
                 transition_mode = current_graphics_settings().transition
-                composed = compose_camera_transition(
-                    camera_transition_from, image, transition_mode, camera_transition_progress
+                program_image = compose_camera_transition(
+                    camera_transition_from, program_image, transition_mode, camera_transition_progress
                 )
-                output.canvas.set_media_image(composed)
-            else:
-                output.canvas.set_media_image(image)
+            output.canvas.set_media_image(program_image)
 
     def take_preview_to_program():
-        nonlocal program_media_live
+        nonlocal program_media_live, program_camera_index
         program_media_live = True
+        program_camera_index = camera_choice.currentData() if camera_switcher.captures else None
         output.set_settings(current_graphics_settings())
-        output.canvas.set_media_image(latest_media_image)
-        output.transition()
+        camera_transition_from = output.canvas.media_image
+        if camera_switcher.captures and latest_media_image is not None and camera_transition_from is not None:
+            camera_transition_progress = 0.0
+            transition_mode = current_graphics_settings().transition
+            output.canvas.set_media_image(compose_camera_transition(
+                camera_transition_from, latest_media_image, transition_mode, camera_transition_progress
+            ))
+            camera_transition_timer.start()
+        else:
+            output.canvas.set_media_image(latest_media_image)
+            output.transition()
         if not output.isVisible():
             output.show()
-        graphics_status.setText("Preview taken to program output.")
+        graphics_status.setText("Preview taken to program output. Program source is now locked until the next TAKE.")
 
     take_preview_button.clicked.connect(take_preview_to_program)
     media_import.clicked.connect(import_media_asset)
     media_choice.currentIndexChanged.connect(select_media)
     camera_start.clicked.connect(start_camera)
     def select_live_camera():
-        nonlocal camera_transition_from, camera_transition_progress
         index = camera_choice.currentData()
         if not camera_switcher.captures or index is None:
             return
         try:
-            camera_transition_from = output.canvas.media_image
-            camera_transition_progress = 0.0 if program_media_live and camera_transition_from is not None else 1.0
             camera_switcher.select(index)
-            if camera_transition_progress < 1.0:
-                camera_transition_timer.start()
+            graphics_status.setText("Camera preview changed. Press TAKE PREVIEW TO PROGRAM to put it on air.")
         except Exception as exc:
             QMessageBox.warning(window, "Camera switch failed", str(exc))
 
