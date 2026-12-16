@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QMovie
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QMovie, QFontMetrics
 from PySide6.QtWidgets import QWidget
 
 THEMES = {
@@ -115,27 +115,50 @@ class BroadcastCanvas(QWidget):
         if self.settings.text:
             font = QFont(self.settings.font_family, self.settings.font_size)
             font.setBold(self.settings.bold)
+            metrics = QFontMetrics(font)
+            words = self.settings.text.split()
+            lines = []
+            line = ""
+            max_width = max(100, int(self.width() * 0.88))
+            for word in words:
+                candidate = (line + " " + word).strip()
+                if line and metrics.horizontalAdvance(candidate) > max_width:
+                    lines.append(line)
+                    line = word
+                else:
+                    line = candidate
+            if line:
+                lines.append(line)
+            # Automatically reduce font size if a single long word cannot fit.
+            while lines and max(metrics.horizontalAdvance(item) for item in lines) > max_width and font.pointSize() > 12:
+                font.setPointSize(font.pointSize() - 1)
+                metrics = QFontMetrics(font)
             painter.setFont(font)
-            path = QPainterPath()
-            path.addText(0, 0, font, self.settings.text)
-            bounds = path.boundingRect()
-            x = (self.width() - bounds.width()) / 2 - bounds.left()
-            y = (self.height() - bounds.height()) / 2 - bounds.top()
-            path.translate(x, y)
-            if self.settings.shadow:
-                shadow = QPainterPath(path)
-                shadow.translate(3, 4)
+            line_height = metrics.lineSpacing()
+            total_height = line_height * len(lines)
+            baseline = (self.height() - total_height) / 2 + metrics.ascent()
+            for item in lines:
+                path = QPainterPath()
+                path.addText(0, 0, font, item)
+                bounds = path.boundingRect()
+                x = (self.width() - bounds.width()) / 2 - bounds.left()
+                positioned = QPainterPath(path)
+                positioned.translate(x, baseline - bounds.top())
+                if self.settings.shadow:
+                    shadow = QPainterPath(positioned)
+                    shadow.translate(3, 4)
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(QColor(0, 0, 0, 190))
+                    painter.drawPath(shadow)
+                if self.settings.outline_width > 0:
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.setPen(QPen(QColor(self.settings.outline_color),
+                                        self.settings.outline_width * 2,
+                                        Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                                        Qt.PenJoinStyle.RoundJoin))
+                    painter.drawPath(positioned)
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QColor(0, 0, 0, 190))
-                painter.drawPath(shadow)
-            if self.settings.outline_width > 0:
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.setPen(QPen(QColor(self.settings.outline_color),
-                                    self.settings.outline_width * 2,
-                                    Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
-                                    Qt.PenJoinStyle.RoundJoin))
-                painter.drawPath(path)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(self.settings.text_color))
-            painter.drawPath(path)
+                painter.setBrush(QColor(self.settings.text_color))
+                painter.drawPath(positioned)
+                baseline += line_height
         painter.end()
