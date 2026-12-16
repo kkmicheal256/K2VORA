@@ -1837,6 +1837,11 @@ def main():
     finance_table.setHorizontalHeaderLabels(["ID", "Type", "Category", "Amount", "Currency", "Reference", "Date"])
     finance_table.horizontalHeader().setStretchLastSection(True)
     finance_layout.addWidget(finance_table)
+    finance_layout.addWidget(QLabel("Transaction audit history"))
+    finance_audit_table = QTableWidget(0, 5)
+    finance_audit_table.setHorizontalHeaderLabels(["Audit ID", "Transaction ID", "Action", "Recorded by", "Timestamp"])
+    finance_audit_table.horizontalHeader().setStretchLastSection(True)
+    finance_layout.addWidget(finance_audit_table)
     def refresh_finance():
         currency = finance_currency.currentText()
         summary = ministry_db.financial_summary(currency)
@@ -1851,6 +1856,14 @@ def main():
                       row["currency"], row["reference"], row["occurred_at"]]
             for j, value in enumerate(values):
                 finance_table.setItem(i, j, QTableWidgetItem(str(value or "")))
+        with ministry_db.session() as db:
+            audit_rows = db.execute(
+                "SELECT id,transaction_id,action,actor,created_at FROM finance_audit ORDER BY id DESC LIMIT 500"
+            ).fetchall()
+        finance_audit_table.setRowCount(len(audit_rows))
+        for i, row in enumerate(audit_rows):
+            for j, value in enumerate(row):
+                finance_audit_table.setItem(i, j, QTableWidgetItem(str(value or "")))
     def save_finance_receipt():
         receipt = finance_last_receipt[0]
         if not receipt:
