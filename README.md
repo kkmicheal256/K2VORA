@@ -11,10 +11,10 @@ The recovery branch currently contains:
 - OpenCV simultaneous multi-camera capture (up to four detected devices) with operator-controlled camera switching and preview-to-program handoff.
 - Importable image/video media library, editable lyrics/text overlays and Bible verse-to-program output.
 - Multi-input microphone mixer with per-input gain, mute, pan, peak metering and speaker monitoring.
-- An FFmpeg RTMP/RTMPS video-output path. The microphone mixer is not yet connected to the stream encoder; synchronized audio/video streaming remains a follow-on task.
+- An FFmpeg RTMP/RTMPS output path with a separate localhost PCM-audio transport, AAC audio encoding, bounded audio queue and mixed microphone input when audio devices are running.
 - Church profile setup, local public-portal/QR generation, and Windows CI packaging workflow.
 
-These are recovery-build capabilities, not a completed broadcast appliance. Synchronized audio/video streaming and live audio routing into the encoder, camera transition effects, remote portal hosting, public download hosting, production AI/translation providers, and a signed Windows installer/release still require implementation and acceptance testing. Streaming requires FFmpeg installed on the operator's computer and a valid RTMP/RTMPS destination.
+These are recovery-build capabilities, not a completed broadcast appliance. The new audio/video muxing path still requires real-device and live-provider acceptance testing for clock drift, audio-device compatibility, encoder/network failures and long-running stability. Camera transition effects, remote portal hosting, public download hosting, production AI/translation providers, and a signed Windows installer/release still require implementation and acceptance testing. Streaming requires FFmpeg installed on the operator's computer and a valid RTMP/RTMPS destination.
 
 ## Start the recovery build
 
