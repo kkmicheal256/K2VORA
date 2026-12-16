@@ -30,7 +30,7 @@ def main():
     from .public_portal import PortalSettings, PortalSettingsStore, generate_public_portal
     from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS, compose_camera_transition
     from .production import MediaAssetLibrary, CameraInput, CameraSwitcher, FFmpegStreamOutput
-    from .audio import AudioInputMixer
+    from .audio import AudioInputMixer, AudioStreamClock
 
     root = data_directory()
     library = BibleLibrary(root / "studio.db")
@@ -713,21 +713,7 @@ def main():
     stream_output = FFmpegStreamOutput()
     stream_timer = QTimer(window)
     stream_timer.setInterval(40)
-    stream_audio_timer = QTimer(window)
-    stream_audio_timer.setInterval(20)
-
-    def push_stream_audio():
-        if not stream_output.running:
-            stream_audio_timer.stop()
-            return
-        try:
-            # 20 ms at the configured sample rate: always advance the raw
-            # FFmpeg audio clock, padding gaps with silence instead of stalling.
-            mixed = audio_mixer.stream_block(max(1, audio_mixer.samplerate // 50))
-            stream_output.write_audio(mixed.astype("float32", copy=False).tobytes())
-        except Exception as exc:
-            stream_audio_timer.stop()
-            stream_status.setText("Audio stream error: " + str(exc))
+    audio_stream_clock = None
 
     def push_stream_frame():
         if not stream_output.running:
@@ -751,7 +737,12 @@ def main():
                 stream_output.start_av(stream_url.text().strip(), frame.width(), frame.height(),
                                        fps=25, samplerate=audio_mixer.samplerate,
                                        audio_channels=audio_mixer.channels)
-                stream_audio_timer.start()
+                audio_stream_clock = AudioStreamClock(
+                    audio_mixer,
+                    lambda mixed: stream_output.write_audio(mixed.astype("float32", copy=False).tobytes()),
+                    interval=0.02,
+                )
+                audio_stream_clock.start()
                 stream_status.setText("Streaming program video and mixed microphone audio to RTMP.")
             else:
                 stream_output.start(stream_url.text().strip(), frame.width(), frame.height(), fps=25)
@@ -763,13 +754,14 @@ def main():
 
     def stop_stream():
         stream_timer.stop()
-        stream_audio_timer.stop()
+        if audio_stream_clock is not None:
+            audio_stream_clock.stop()
         stream_output.stop()
         stream_status.setText("Stream stopped.")
 
     stream_start.clicked.connect(start_stream)
     stream_stop.clicked.connect(stop_stream)
-    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), camera_transition_timer.stop(), stream_timer.stop(), stream_audio_timer.stop(), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all(), audio_mixer.stop_monitor()))
+    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), camera_transition_timer.stop(), stream_timer.stop(), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all(), audio_mixer.stop_monitor()))
 
     # Direct Bible-library connection: select a licensed local edition and send a verse.
     bible_box=QGroupBox("Bible Library → Live Broadcast")
