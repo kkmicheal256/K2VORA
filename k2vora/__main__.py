@@ -1864,14 +1864,14 @@ def main():
                 finance_amount.text(), finance_currency.currentText(), finance_actor.text(),
                 finance_reference.text(), finance_description.text())
             receipt = (
-                "K2VORA MINISTRY TRANSACTION RECEIPT\\n"
-                f"Receipt number: K2V-{transaction_id:08d}\\n"
-                f"Type: {finance_kind.currentData()}\\n"
-                f"Category: {finance_category.text().strip()}\\n"
-                f"Amount: {finance_amount.text().strip()} {finance_currency.currentText()}\\n"
-                f"Reference: {finance_reference.text().strip()}\\n"
-                f"Recorded by: {finance_actor.text().strip()}\\n"
-                f"Description: {finance_description.text().strip()}\\n"
+                "K2VORA MINISTRY TRANSACTION RECEIPT\n"
+                f"Receipt number: K2V-{transaction_id:08d}\n"
+                f"Type: {finance_kind.currentData()}\n"
+                f"Category: {finance_category.text().strip()}\n"
+                f"Amount: {finance_amount.text().strip()} {finance_currency.currentText()}\n"
+                f"Reference: {finance_reference.text().strip()}\n"
+                f"Recorded by: {finance_actor.text().strip()}\n"
+                f"Description: {finance_description.text().strip()}\n"
             )
             finance_last_receipt[0] = receipt
             finance_receipt_button.setEnabled(True)
@@ -1881,7 +1881,6 @@ def main():
         except Exception as exc:
             QMessageBox.warning(window, "Transaction not saved", str(exc))
     finance_add.clicked.connect(add_finance_ui)
-    finance_export.clicked.connect(export_finance_csv)
     finance_receipt_button.clicked.connect(save_finance_receipt)
     finance_currency.currentIndexChanged.connect(refresh_finance)
     def export_finance_csv():
