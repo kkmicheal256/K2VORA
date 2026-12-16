@@ -17,7 +17,7 @@ class BuiltInGraphicsTests(unittest.TestCase):
     def test_editable_template_settings_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             store=GraphicsSettingsStore(Path(directory)/"graphics.json")
-            value=GraphicsSettings(scene="Neon club",title="Youth Night",subtitle="FRIDAY 7 PM",
+            value=GraphicsSettings(scene="Neon club",layout="Event stage",title="Youth Night",subtitle="FRIDAY 7 PM",
                                    font_size=58,accent_color="#ff33dd",transition="Wipe left")
             store.save(value)
             loaded=store.load()
