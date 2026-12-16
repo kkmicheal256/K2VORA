@@ -73,7 +73,7 @@ class FinanceTests(unittest.TestCase):
             self.assertEqual(summary["income_minor"], 150050)
             self.assertEqual(summary["expense_minor"], 25025)
             self.assertEqual(summary["balance_minor"], 125025)
-            with db.connect() as conn:
+            with db.session() as conn:
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM finance_audit WHERE transaction_id=?",
                                               (income,)).fetchone()[0], 1)
 
