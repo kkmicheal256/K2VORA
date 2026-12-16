@@ -55,8 +55,13 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("K2VORA")
     from .auth import AuthStore, ROLES
+    smoke_test = os.environ.get("K2VORA_SMOKE_TEST") == "1"
     auth_store = AuthStore(root / "users.sqlite")
-    if not auth_store.has_users():
+    if smoke_test:
+        if not auth_store.has_users():
+            auth_store.create_user("smoke_admin", "K2VORA-Smoke-Test-2026!", "admin")
+        auth_user = auth_store.authenticate("smoke_admin", "K2VORA-Smoke-Test-2026!")
+    elif not auth_store.has_users():
         username, ok = QInputDialog.getText(None, "K2VORA first-time setup",
                                             "Create administrator username:")
         if not ok:
@@ -1981,6 +1986,8 @@ def main():
     online_bible_controls.addWidget(online_bible_open)
     online_bible_layout.addLayout(online_bible_controls)
     try:
+        if smoke_test:
+            raise ImportError("WebEngine disabled during desktop smoke test")
         from PySide6.QtWebEngineWidgets import QWebEngineView
         from PySide6.QtCore import QUrl
         online_bible_view = QWebEngineView()
@@ -2095,6 +2102,8 @@ def main():
         window.setWindowTitle(f"K2VORA — {profile.church_name}")
     refresh()
     window.show()
+    if smoke_test:
+        QTimer.singleShot(1200, app.quit)
     return app.exec()
 
 
