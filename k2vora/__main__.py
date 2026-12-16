@@ -1184,6 +1184,16 @@ def main():
     whisper_model.addItems(["tiny", "base", "small", "medium"])
     whisper_model.setCurrentText("small")
     voice_form.addRow("Offline Whisper model", whisper_model)
+    tts_voice = QComboBox()
+    tts_refresh = QPushButton("REFRESH SPEAKING VOICES")
+    tts_rate = QSpinBox()
+    tts_rate.setRange(90, 240)
+    tts_rate.setValue(165)
+    tts_row = QHBoxLayout()
+    tts_row.addWidget(tts_voice, 1)
+    tts_row.addWidget(tts_refresh)
+    voice_form.addRow("Spoken output voice", tts_row)
+    voice_form.addRow("Speech rate", tts_rate)
     voice_layout.addLayout(voice_form)
     voice_controls = QHBoxLayout()
     voice_start = QPushButton("START LIVE RECOGNITION")
@@ -1515,14 +1525,31 @@ def main():
         except Exception as exc:
             QMessageBox.warning(window, "Audience publish failed", str(exc))
 
+    def refresh_tts_voices():
+        tts_voice.clear()
+        try:
+            import pyttsx3
+            engine = pyttsx3.init()
+            for voice in engine.getProperty("voices"):
+                tts_voice.addItem(voice.name, voice.id)
+            engine.stop()
+            voice_status.setText(f"Available speaking voices: {tts_voice.count()}")
+        except Exception as exc:
+            voice_status.setText("Could not load system speaking voices: " + str(exc))
+
     def speak_voice_transcript():
         text = voice_transcript.toPlainText().strip()
         if not text:
             return
+        selected_voice = tts_voice.currentData()
+        selected_rate = tts_rate.value()
         def speak():
             try:
                 import pyttsx3
                 engine = pyttsx3.init()
+                if selected_voice:
+                    engine.setProperty("voice", selected_voice)
+                engine.setProperty("rate", selected_rate)
                 engine.say(text)
                 engine.runAndWait()
             except Exception as exc:
@@ -1536,8 +1563,10 @@ def main():
     voice_to_graphics.clicked.connect(send_voice_to_graphics)
     voice_publish.clicked.connect(publish_voice_transcript)
     voice_speak.clicked.connect(speak_voice_transcript)
+    tts_refresh.clicked.connect(refresh_tts_voices)
     voice_timer.timeout.connect(poll_voice)
     refresh_voice_devices()
+    refresh_tts_voices()
     window.destroyed.connect(lambda: (voice_timer.stop(), voice_capture.stop() if voice_capture is not None else None))
 
     # Ministry administration and finance workspace, persisted in the local ministry database.
