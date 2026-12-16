@@ -21,3 +21,6 @@ faster-whisper>=1.1.0,<2
 
 # Optional secure SFTP upload for public portal deployment
 paramiko>=3.4,<5
+
+# Bundled FFmpeg executable for Windows streaming
+imageio-ffmpeg>=0.5.1,<1
