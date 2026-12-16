@@ -44,6 +44,7 @@ LAYOUTS = {
 @dataclass
 class GraphicsSettings:
     scene: str = "Aurora"
+    layout: str = "Worship welcome"
     title: str = "WELCOME"
     subtitle: str = "WE ARE GLAD YOU ARE HERE"
     font_family: str = "Arial"
@@ -299,8 +300,10 @@ class BroadcastCanvas(QWidget):
         veil=QLinearGradient(0,h*.25,0,h*.78)
         veil.setColorAt(0,QColor(0,0,0,0)); veil.setColorAt(.5,QColor(0,0,0,75)); veil.setColorAt(1,QColor(0,0,0,0))
         p.fillRect(QRectF(0,h*.2,w,h*.62),QBrush(veil))
-        self._text(p,self.settings.title,h*.47,self.settings.font_size,self.settings.text_color)
-        self._text(p,self.settings.subtitle,h*.61,max(15,int(self.settings.font_size*.42)),self.settings.accent_color)
+        title_y = h*.42 if self.settings.layout in ("Sermon title", "Event stage") else h*.47
+        subtitle_y = h*.61 if self.settings.layout != "Scripture" else h*.70
+        self._text(p,self.settings.title,title_y,self.settings.font_size,self.settings.text_color)
+        self._text(p,self.settings.subtitle,subtitle_y,max(15,int(self.settings.font_size*.42)),self.settings.accent_color)
         if self.settings.show_lower_third and self.settings.lower_third_label:
             band=QRectF(w*.045,h*.84,w*.48,h*.105)
             p.setPen(Qt.PenStyle.NoPen)
