@@ -1175,10 +1175,16 @@ def main():
         "the selected provider supports it, and publish the original transcript to the audience viewer."
     ))
     voice_form = QFormLayout()
+    voice_settings_path = root / "voice-settings.json"
+    try:
+        voice_saved = json.loads(voice_settings_path.read_text(encoding="utf-8"))
+    except Exception:
+        voice_saved = {}
     voice_provider = QComboBox()
     voice_provider.addItem("Online — OpenAI Whisper", "openai")
     voice_provider.addItem("Offline — Vosk model", "vosk")
     voice_provider.addItem("Offline — Whisper (faster-whisper)", "faster_whisper")
+    voice_provider.setCurrentIndex(max(0, voice_provider.findData(voice_saved.get("provider", "openai"))))
     voice_form.addRow("Recognition provider", voice_provider)
     voice_device = QComboBox()
     voice_refresh_devices = QPushButton("REFRESH MICROPHONES")
@@ -1197,14 +1203,14 @@ def main():
         voice_language.addItem(label, code)
     voice_language.setCurrentIndex(max(0, voice_language.findData(audience_settings.source_language)))
     voice_form.addRow("Spoken language", voice_language)
-    voice_targets = QLineEdit("en,lg,sw")
+    voice_targets = QLineEdit(str(voice_saved.get("target_languages", "en,lg,sw")))
     voice_targets.setPlaceholderText("Target language codes, comma-separated")
     voice_form.addRow("Audience translation languages", voice_targets)
     openai_key = QLineEdit()
     openai_key.setEchoMode(QLineEdit.EchoMode.Password)
     openai_key.setPlaceholderText("Paste OpenAI API key — stored in Windows Credential Manager")
     voice_form.addRow("OpenAI API key", openai_key)
-    vosk_path = QLineEdit(str(root / "voice-models" / "vosk"))
+    vosk_path = QLineEdit(str(voice_saved.get("vosk_model_path", root / "voice-models" / "vosk")))
     vosk_choose = QPushButton("CHOOSE VOSK MODEL FOLDER…")
     vosk_row = QHBoxLayout()
     vosk_row.addWidget(vosk_path)
@@ -1212,13 +1218,13 @@ def main():
     voice_form.addRow("Offline Vosk model", vosk_row)
     whisper_model = QComboBox()
     whisper_model.addItems(["tiny", "base", "small", "medium"])
-    whisper_model.setCurrentText("small")
+    whisper_model.setCurrentText(str(voice_saved.get("whisper_model", "small")))
     voice_form.addRow("Offline Whisper model", whisper_model)
     tts_voice = QComboBox()
     tts_refresh = QPushButton("REFRESH SPEAKING VOICES")
     tts_rate = QSpinBox()
     tts_rate.setRange(90, 240)
-    tts_rate.setValue(165)
+    tts_rate.setValue(int(voice_saved.get("speech_rate", 165)))
     tts_row = QHBoxLayout()
     tts_row.addWidget(tts_voice, 1)
     tts_row.addWidget(tts_refresh)
@@ -1597,8 +1603,25 @@ def main():
     voice_speak.clicked.connect(speak_voice_transcript)
     tts_refresh.clicked.connect(refresh_tts_voices)
     voice_timer.timeout.connect(poll_voice)
+    def save_voice_settings(*_args):
+        try:
+            voice_settings_path.write_text(json.dumps({
+                "provider": str(voice_provider.currentData() or "openai"),
+                "target_languages": voice_targets.text().strip(),
+                "vosk_model_path": vosk_path.text().strip(),
+                "whisper_model": whisper_model.currentText(),
+                "speech_rate": tts_rate.value(),
+            }, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception as exc:
+            voice_status.setText("Could not save voice preferences: " + str(exc))
+    voice_provider.currentIndexChanged.connect(save_voice_settings)
+    voice_targets.textChanged.connect(save_voice_settings)
+    vosk_path.textChanged.connect(save_voice_settings)
+    whisper_model.currentTextChanged.connect(save_voice_settings)
+    tts_rate.valueChanged.connect(save_voice_settings)
     refresh_voice_devices()
     refresh_tts_voices()
+    save_voice_settings()
     window.destroyed.connect(lambda: (voice_timer.stop(), voice_capture.stop() if voice_capture is not None else None))
 
     # Ministry administration and finance workspace, persisted in the local ministry database.
