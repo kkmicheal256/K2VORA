@@ -1,0 +1,129 @@
+"""Audio input mixer primitives for K2VORA.
+
+Uses sounddevice lazily so the library and tests work without audio hardware.
+Provides per-input gain/mute/pan controls and a mixed PCM monitor buffer.
+"""
+from dataclasses import dataclass, field
+import threading
+import numpy as np
+
+
+@dataclass
+class AudioChannel:
+    name: str
+    device: object = None
+    gain: float = 1.0
+    pan: float = 0.0
+    muted: bool = False
+    peak: float = 0.0
+    stream: object = None
+    latest: object = None
+
+
+class AudioInputMixer:
+    """Multi-input microphone mixer with gain, mute, pan and peak metering."""
+    def __init__(self, samplerate=48000, channels=2):
+        self.samplerate = int(samplerate)
+        self.channels = int(channels)
+        self.inputs = {}
+        self._lock = threading.RLock()
+
+    @staticmethod
+    def list_input_devices():
+        try:
+            import sounddevice as sd
+        except ImportError as exc:
+            raise RuntimeError("sounddevice is not installed.") from exc
+        return [d for d in sd.query_devices() if d.get("max_input_channels", 0) > 0]
+
+    def add_input(self, name, device=None, gain=1.0, pan=0.0):
+        if not name or name in self.inputs:
+            raise ValueError("Audio input names must be non-empty and unique.")
+        channel = AudioChannel(name=name, device=device,
+                               gain=max(0.0, min(4.0, float(gain))),
+                               pan=max(-1.0, min(1.0, float(pan))))
+        self.inputs[name] = channel
+        return channel
+
+    def configure(self, name, gain=None, pan=None, muted=None):
+        channel = self.inputs[name]
+        with self._lock:
+            if gain is not None:
+                channel.gain = max(0.0, min(4.0, float(gain)))
+            if pan is not None:
+                channel.pan = max(-1.0, min(1.0, float(pan)))
+            if muted is not None:
+                channel.muted = bool(muted)
+
+    def start(self, name):
+        import sounddevice as sd
+        channel = self.inputs[name]
+        if channel.stream is not None:
+            return
+        def callback(indata, frames, timing, status):
+            with self._lock:
+                data = np.asarray(indata, dtype=np.float32).copy()
+                channel.peak = float(np.max(np.abs(data))) if data.size else 0.0
+                if channel.muted:
+                    data.fill(0)
+                else:
+                    data *= channel.gain
+                if data.ndim == 1:
+                    data = data[:, None]
+                if data.shape[1] == 1 and self.channels == 2:
+                    data = np.repeat(data, 2, axis=1)
+                if data.shape[1] >= 2:
+                    left = (1.0 - max(0.0, channel.pan))
+                    right = (1.0 + min(0.0, channel.pan))
+                    data[:, 0] *= left
+                    data[:, 1] *= right
+                channel.latest = np.clip(data, -1.0, 1.0)
+        channel.stream = sd.InputStream(device=channel.device,
+                                        samplerate=self.samplerate,
+                                        channels=1, dtype="float32",
+                                        callback=callback)
+        channel.stream.start()
+
+    def start_all(self):
+        started = []
+        try:
+            for name in self.inputs:
+                self.start(name)
+                started.append(name)
+        except Exception:
+            for name in started:
+                self.stop(name)
+            raise
+
+    def stop(self, name):
+        channel = self.inputs[name]
+        if channel.stream is not None:
+            channel.stream.stop()
+            channel.stream.close()
+            channel.stream = None
+        channel.latest = None
+        channel.peak = 0.0
+
+    def stop_all(self):
+        for name in list(self.inputs):
+            self.stop(name)
+
+    def mix_latest(self):
+        """Return the sum of latest blocks, clipped to float32 stereo PCM."""
+        with self._lock:
+            blocks = [c.latest for c in self.inputs.values()
+                      if not c.muted and c.latest is not None]
+            if not blocks:
+                return np.zeros((0, self.channels), dtype=np.float32)
+            frames = min(block.shape[0] for block in blocks)
+            mixed = np.zeros((frames, self.channels), dtype=np.float32)
+            for block in blocks:
+                data = block[:frames]
+                if data.shape[1] == 1 and self.channels == 2:
+                    data = np.repeat(data, 2, axis=1)
+                mixed += data[:, :self.channels]
+            return np.clip(mixed, -1.0, 1.0)
+
+    def meters(self):
+        with self._lock:
+            return {name: channel.peak for name, channel in self.inputs.items()}
