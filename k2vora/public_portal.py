@@ -173,3 +173,34 @@ footer{{text-align:center;color:#5d6875;padding:2rem;font-size:.9rem}}
         "download_qr": str(qr_download),
         "manifest": str(output / "publishing-manifest.json"),
     }
+
+
+
+def publish_audience_update(output_directory: str | Path, original_text: str,
+                            source_language: str, mode: str,
+                            translations: dict[str, str] | None = None) -> str:
+    """Atomically write operator-supplied text for a separately hosted audience viewer.
+
+    This publishes text only; it does not perform speech recognition or translation.
+    """
+    from .ministry import AudienceLanguageMode, audience_payload
+    try:
+        selected_mode = AudienceLanguageMode(mode)
+    except ValueError as exc:
+        raise ValueError("Unsupported audience language mode") from exc
+    payload = audience_payload(original_text, source_language, selected_mode, translations)
+    payload["updated_at"] = datetime.now(timezone.utc).isoformat()
+    output = Path(output_directory)
+    output.mkdir(parents=True, exist_ok=True)
+    destination = output / "audience-live.json"
+    fd, temporary = tempfile.mkstemp(prefix="audience-live-", suffix=".tmp", dir=output)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, destination)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return str(destination)
