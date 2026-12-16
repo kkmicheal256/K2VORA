@@ -1410,6 +1410,7 @@ def main():
             ministry_db.add_member(member_name.text(), member_number.text(), member_phone.text(), member_email.text())
             member_name.clear(); member_number.clear(); member_phone.clear(); member_email.clear()
             refresh_members()
+            refresh_assignments()
         except Exception as exc:
             QMessageBox.warning(window, "Member not saved", str(exc))
     member_add.clicked.connect(add_member_ui)
@@ -1439,10 +1440,56 @@ def main():
         try:
             ministry_db.add_department(dept_name.text(), dept_description.text())
             dept_name.clear(); dept_description.clear(); refresh_departments()
+            refresh_assignments()
         except Exception as exc:
             QMessageBox.warning(window, "Department not saved", str(exc))
     dept_add.clicked.connect(add_department_ui)
     admin_tabs.addTab(dept_page, "Departments")
+
+    assignment_page = QWidget()
+    assignment_layout = QVBoxLayout(assignment_page)
+    assignment_form = QFormLayout()
+    assignment_member = QComboBox()
+    assignment_department = QComboBox()
+    assignment_role = QLineEdit("member")
+    assignment_form.addRow("Member", assignment_member)
+    assignment_form.addRow("Department", assignment_department)
+    assignment_form.addRow("Department role", assignment_role)
+    assignment_add = QPushButton("ASSIGN MEMBER TO DEPARTMENT")
+    assignment_form.addRow(assignment_add)
+    assignment_layout.addLayout(assignment_form)
+    assignment_table = QTableWidget(0, 4)
+    assignment_table.setHorizontalHeaderLabels(["Member", "Department", "Role", "Member ID"])
+    assignment_layout.addWidget(assignment_table)
+    def refresh_assignments():
+        with ministry_db.session() as db:
+            members = db.execute("SELECT id,full_name FROM members ORDER BY full_name").fetchall()
+            departments = db.execute("SELECT id,name FROM departments ORDER BY name").fetchall()
+            rows = db.execute("""SELECT m.full_name,d.name,md.role,m.id
+                FROM member_departments md JOIN members m ON m.id=md.member_id
+                JOIN departments d ON d.id=md.department_id ORDER BY d.name,m.full_name""").fetchall()
+        assignment_member.clear()
+        for member in members:
+            assignment_member.addItem(member["full_name"], member["id"])
+        assignment_department.clear()
+        for department in departments:
+            assignment_department.addItem(department["name"], department["id"])
+        assignment_table.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            for j, value in enumerate(row):
+                assignment_table.setItem(i, j, QTableWidgetItem(str(value)))
+    def assign_member_ui():
+        try:
+            member_id = assignment_member.currentData()
+            department_id = assignment_department.currentData()
+            if member_id is None or department_id is None:
+                raise ValueError("Add at least one member and one department first.")
+            ministry_db.assign_member(member_id, department_id, assignment_role.text())
+            refresh_assignments()
+        except Exception as exc:
+            QMessageBox.warning(window, "Assignment not saved", str(exc))
+    assignment_add.clicked.connect(assign_member_ui)
+    admin_tabs.addTab(assignment_page, "Assignments")
 
     attendance_page = QWidget()
     attendance_layout = QVBoxLayout(attendance_page)
@@ -1638,6 +1685,7 @@ def main():
     tabs.addTab(admin_page, "Administration & Finance")
     refresh_members()
     refresh_departments()
+    refresh_assignments()
     refresh_attendance()
     refresh_events()
     refresh_finance()
