@@ -1004,6 +1004,69 @@ def main():
     portal_result = QLabel("No portal package generated yet.")
     portal_result.setWordWrap(True)
     portal_layout.addWidget(portal_result)
+
+    sftp_box = QGroupBox("Publish portal and live viewer to your HTTPS host (SFTP)")
+    sftp_form = QFormLayout(sftp_box)
+    sftp_host = QLineEdit()
+    sftp_host.setPlaceholderText("Hosting server hostname")
+    sftp_port = QSpinBox()
+    sftp_port.setRange(1, 65535)
+    sftp_port.setValue(22)
+    sftp_username = QLineEdit()
+    sftp_password = QLineEdit()
+    sftp_password.setEchoMode(QLineEdit.EchoMode.Password)
+    sftp_key = QLineEdit()
+    sftp_key_button = QPushButton("CHOOSE PRIVATE KEY…")
+    sftp_key_row = QHBoxLayout()
+    sftp_key_row.addWidget(sftp_key)
+    sftp_key_row.addWidget(sftp_key_button)
+    sftp_remote = QLineEdit()
+    sftp_remote.setPlaceholderText("/home/account/public_html")
+    sftp_form.addRow("SFTP host", sftp_host)
+    sftp_form.addRow("Port", sftp_port)
+    sftp_form.addRow("Username", sftp_username)
+    sftp_form.addRow("Password (stored securely)", sftp_password)
+    sftp_form.addRow("Private key (optional)", sftp_key_row)
+    sftp_form.addRow("Remote website folder", sftp_remote)
+    sftp_upload = QPushButton("UPLOAD PORTAL + LIVE VIEWER")
+    sftp_status = QLabel("Add this server's SSH host key to your Windows .ssh/known_hosts file before connecting.")
+    sftp_status.setWordWrap(True)
+    sftp_form.addRow(sftp_upload)
+    sftp_form.addRow(sftp_status)
+    portal_layout.addWidget(sftp_box)
+    def choose_sftp_key():
+        path, _ = QFileDialog.getOpenFileName(window, "Choose SSH private key", str(Path.home() / ".ssh"))
+        if path:
+            sftp_key.setText(path)
+    def upload_portal_sftp():
+        try:
+            from .remote_publish import publish_directory_sftp
+            host = sftp_host.text().strip()
+            username = sftp_username.text().strip()
+            password = sftp_password.text()
+            key_name = f"{host}:{sftp_port.value()}:{username}"
+            if password:
+                import keyring
+                keyring.set_password("K2VORA-SFTP", key_name, password)
+                sftp_password.clear()
+            else:
+                try:
+                    import keyring
+                    password = keyring.get_password("K2VORA-SFTP", key_name) or ""
+                except Exception:
+                    password = ""
+            count = publish_directory_sftp(
+                root / "public_portal", host, username, sftp_remote.text().strip(),
+                port=sftp_port.value(), password=password,
+                key_filename=sftp_key.text().strip() or None
+            )
+            sftp_status.setText(f"Uploaded {count} files. Check the configured HTTPS portal URL in a browser.")
+            QMessageBox.information(window, "Portal uploaded", f"Uploaded {count} portal files to the SFTP server.")
+        except Exception as exc:
+            sftp_status.setText("Upload failed: " + str(exc))
+            QMessageBox.warning(window, "SFTP upload failed", str(exc))
+    sftp_key_button.clicked.connect(choose_sftp_key)
+    sftp_upload.clicked.connect(upload_portal_sftp)
     portal_layout.addStretch(1)
 
     def generate_portal_package():
