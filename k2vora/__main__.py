@@ -1028,6 +1028,18 @@ def main():
     sftp_form.addRow("Password (stored securely)", sftp_password)
     sftp_form.addRow("Private key (optional)", sftp_key_row)
     sftp_form.addRow("Remote website folder", sftp_remote)
+    sftp_installer_file = QLineEdit()
+    sftp_installer_file.setPlaceholderText("Choose the Windows K2VORA installer (.exe)")
+    sftp_installer_button = QPushButton("CHOOSE INSTALLER…")
+    sftp_installer_row = QHBoxLayout()
+    sftp_installer_row.addWidget(sftp_installer_file)
+    sftp_installer_row.addWidget(sftp_installer_button)
+    sftp_download_remote = QLineEdit()
+    sftp_download_remote.setPlaceholderText("/home/account/public_html/downloads")
+    sftp_form.addRow("Windows installer file", sftp_installer_row)
+    sftp_form.addRow("Remote download folder", sftp_download_remote)
+    sftp_upload_installer = QPushButton("UPLOAD WINDOWS INSTALLER")
+    sftp_form.addRow(sftp_upload_installer)
     sftp_upload = QPushButton("UPLOAD PORTAL + LIVE VIEWER")
     sftp_auto_sync = QCheckBox("Automatically synchronize each new live transcript")
     sftp_status = QLabel("Add this server's SSH host key to your Windows .ssh/known_hosts file before connecting.")
@@ -1036,6 +1048,37 @@ def main():
     sftp_form.addRow(sftp_auto_sync)
     sftp_form.addRow(sftp_status)
     portal_layout.addWidget(sftp_box)
+    def choose_sftp_installer():
+        path, _ = QFileDialog.getOpenFileName(window, "Choose K2VORA Windows installer", "", "Windows installer (*.exe)")
+        if path:
+            sftp_installer_file.setText(path)
+    def upload_installer_sftp():
+        try:
+            from .remote_publish import publish_file_sftp
+            host = sftp_host.text().strip()
+            username = sftp_username.text().strip()
+            password = sftp_password.text()
+            key_name = f"{host}:{sftp_port.value()}:{username}"
+            if password:
+                import keyring
+                keyring.set_password("K2VORA-SFTP", key_name, password)
+                sftp_password.clear()
+            else:
+                try:
+                    import keyring
+                    password = keyring.get_password("K2VORA-SFTP", key_name) or ""
+                except Exception:
+                    password = ""
+            remote = publish_file_sftp(
+                sftp_installer_file.text().strip(), host, username,
+                sftp_download_remote.text().strip(), port=sftp_port.value(),
+                password=password, key_filename=sftp_key.text().strip() or None
+            )
+            sftp_status.setText("Windows installer uploaded to " + remote)
+            QMessageBox.information(window, "Installer uploaded", "The installer was uploaded. Set the public download URL to its HTTPS address.")
+        except Exception as exc:
+            sftp_status.setText("Installer upload failed: " + str(exc))
+            QMessageBox.warning(window, "Installer upload failed", str(exc))
     def choose_sftp_key():
         path, _ = QFileDialog.getOpenFileName(window, "Choose SSH private key", str(Path.home() / ".ssh"))
         if path:
@@ -1068,6 +1111,8 @@ def main():
             sftp_status.setText("Upload failed: " + str(exc))
             QMessageBox.warning(window, "SFTP upload failed", str(exc))
     sftp_key_button.clicked.connect(choose_sftp_key)
+    sftp_installer_button.clicked.connect(choose_sftp_installer)
+    sftp_upload_installer.clicked.connect(upload_installer_sftp)
     sftp_upload.clicked.connect(upload_portal_sftp)
     portal_layout.addStretch(1)
 
