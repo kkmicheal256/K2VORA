@@ -71,3 +71,49 @@ def audience_payload(original_text: str, source_language: str,
     else:
         base["translations"] = dict(translations or {})
     return base
+
+
+@dataclass
+class AudienceSettings:
+    """Persistent operator choices for language handling."""
+    mode: str = AudienceLanguageMode.NO_TRANSLATION.value
+    source_language: str = "auto"
+
+    def validate(self):
+        if self.mode not in {item.value for item in AudienceLanguageMode}:
+            raise ValueError("Unsupported audience language mode")
+        if not self.source_language.strip():
+            raise ValueError("Source language must be selected")
+        return self
+
+
+class AudienceSettingsStore:
+    """Atomically persists language preferences for this K2VORA installation."""
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    def load(self) -> AudienceSettings:
+        if not self.path.exists():
+            return AudienceSettings()
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        return AudienceSettings(
+            mode=str(data.get("mode", AudienceSettings.mode)),
+            source_language=str(data.get("source_language", "auto")),
+        ).validate()
+
+    def save(self, settings: AudienceSettings):
+        settings.validate()
+        payload = json.dumps(asdict(settings), ensure_ascii=False, indent=2)
+        fd, temp_name = tempfile.mkstemp(prefix="audience-settings-", suffix=".tmp",
+                                         dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_name, self.path)
+        finally:
+            if os.path.exists(temp_name):
+                os.unlink(temp_name)
+        return self.path
