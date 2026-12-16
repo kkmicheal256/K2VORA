@@ -36,6 +36,14 @@ class MinistryTests(unittest.TestCase):
             self.assertEqual(restored.mode, AudienceLanguageMode.MULTILINGUAL.value)
             self.assertEqual(restored.source_language, "lg")
 
+    def test_audience_settings_loads_defaults_from_partial_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            path.write_text("{}", encoding="utf-8")
+            restored = AudienceSettingsStore(path).load()
+            self.assertEqual(restored.mode, AudienceLanguageMode.NO_TRANSLATION.value)
+            self.assertEqual(restored.source_language, "auto")
+
     def test_audience_settings_reject_unknown_mode(self):
         with tempfile.TemporaryDirectory() as folder:
             store = AudienceSettingsStore(Path(folder) / "settings.json")
