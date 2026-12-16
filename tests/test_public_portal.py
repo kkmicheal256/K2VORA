@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from k2vora.ministry import ChurchProfile
-from k2vora.public_portal import PortalSettings, generate_public_portal, validate_public_url
+from k2vora.public_portal import (PortalSettings, generate_public_portal, validate_public_url,\n                                  publish_audience_update)
 
 
 class PublicPortalTests(unittest.TestCase):
@@ -34,6 +34,22 @@ class PublicPortalTests(unittest.TestCase):
             self.assertIn("tel:+256 700 123456", html)
             self.assertTrue(Path(result["portal_qr"]).read_bytes().startswith(b"\x89PNG"))
             self.assertTrue(Path(result["download_qr"]).read_bytes().startswith(b"\x89PNG"))
+
+    def test_publishes_manual_audience_message_and_suppresses_translation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = publish_audience_update(folder, "Welcome to worship", "lg", "single_language",
+                                           {"en": "Welcome"})
+            import json
+            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+            self.assertEqual(payload["original_text"], "Welcome to worship")
+            self.assertEqual(payload["source_language"], "lg")
+            self.assertEqual(payload["translations"], {})
+            self.assertIn("updated_at", payload)
+
+    def test_rejects_unknown_audience_mode(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):
+                publish_audience_update(folder, "Hello", "en", "unknown")
 
     def test_requires_ministry_name(self):
         with tempfile.TemporaryDirectory() as folder:
