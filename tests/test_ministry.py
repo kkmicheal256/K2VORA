@@ -41,4 +41,5 @@ class MinistryTests(unittest.TestCase):
             store = AudienceSettingsStore(Path(folder) / "settings.json")
             with self.assertRaises(ValueError):
                 store.save(AudienceSettings(mode="unsupported", source_language="en"))
-\nif __name__=="__main__": unittest.main()
+
+if __name__=="__main__": unittest.main()
