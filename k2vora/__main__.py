@@ -789,8 +789,12 @@ def main():
     def stop_stream():
         nonlocal audio_stream_clock, video_stream_clock
         stream_timer.stop()
+        video_written = video_repeated = video_dropped = 0
         if video_stream_clock is not None:
             video_stream_clock.stop()
+            video_written = video_stream_clock.frames_written
+            video_repeated = video_stream_clock.frames_repeated
+            video_dropped = video_stream_clock.frames_dropped
             video_stream_clock = None
         if audio_stream_clock is not None:
             audio_stream_clock.stop()
@@ -798,16 +802,9 @@ def main():
         sent = stream_output.audio_chunks_sent
         dropped = stream_output.audio_chunks_dropped
         high_water = stream_output.audio_queue_high_water
-        video_written = 0
-        video_repeated = 0
-        video_dropped = 0
-        if video_stream_clock is not None:
-            video_written = video_stream_clock.frames_written
-            video_repeated = video_stream_clock.frames_repeated
-            video_dropped = video_stream_clock.frames_dropped
         stream_output.stop()
         stream_status.setText(
-            f"Stream stopped · audio sent: {sent} · audio dropped: {dropped} · audio queue peak: {high_water}"
+            f"Stream stopped · video frames: {video_written} · repeated: {video_repeated} · video dropped: {video_dropped} · audio sent: {sent} · audio dropped: {dropped} · audio queue peak: {high_water}"
         )
 
     stream_start.clicked.connect(start_stream)
