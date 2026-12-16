@@ -1,0 +1,216 @@
+"""Speech capture and transcription adapters for K2VORA.
+
+The core is provider-neutral and testable without a microphone or network. Optional
+providers are loaded only when selected. API credentials are read from the OS keyring
+or K2VORA_OPENAI_API_KEY; never store them in project settings files.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+import json
+import os
+from pathlib import Path
+import queue
+import tempfile
+import threading
+import urllib.request
+import uuid
+from typing import Protocol
+
+
+class VoiceProvider(str, Enum):
+    OPENAI = "openai"
+    VOSK = "vosk"
+    FASTER_WHISPER = "faster_whisper"
+
+
+@dataclass(frozen=True)
+class Transcript:
+    text: str
+    language: str = "und"
+    provider: str = ""
+    segments: tuple[dict, ...] = ()
+
+    def __post_init__(self):
+        if not self.text.strip():
+            raise ValueError("Transcription returned no speech")
+
+
+class Transcriber(Protocol):
+    def transcribe(self, audio_path: str | Path, language: str = "auto") -> Transcript: ...
+
+
+def get_openai_api_key() -> str:
+    """Resolve a key without ever writing it to K2VORA JSON settings."""
+    value = os.environ.get("K2VORA_OPENAI_API_KEY", "").strip()
+    if value:
+        return value
+    try:
+        import keyring
+        return (keyring.get_password("K2VORA", "openai") or "").strip()
+    except Exception:
+        return ""
+
+
+class OpenAIWhisperTranscriber:
+    """Online transcription through the OpenAI audio transcription endpoint."""
+    endpoint = "https://api.openai.com/v1/audio/transcriptions"
+
+    def __init__(self, api_key: str | None = None, model: str = "gpt-4o-mini-transcribe",
+                 timeout: int = 90, opener=None):
+        self.api_key = (api_key if api_key is not None else get_openai_api_key()).strip()
+        self.model, self.timeout = model, timeout
+        self.opener = opener or urllib.request.urlopen
+
+    def transcribe(self, audio_path: str | Path, language: str = "auto") -> Transcript:
+        if not self.api_key:
+            raise RuntimeError("Online transcription needs an OpenAI key in Windows Credential Manager or K2VORA_OPENAI_API_KEY.")
+        path = Path(audio_path)
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        boundary = "K2VORA" + uuid.uuid4().hex
+        fields = [("model", self.model)]
+        if language and language != "auto":
+            fields.append(("language", language))
+        body = bytearray()
+        for name, value in fields:
+            body.extend((f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").encode())
+        body.extend((f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{path.name}\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode())
+        body.extend(path.read_bytes())
+        body.extend(f"\r\n--{boundary}--\r\n".encode())
+        request = urllib.request.Request(self.endpoint, data=bytes(body), headers={
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+        })
+        try:
+            with self.opener(request, timeout=self.timeout) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:
+            raise RuntimeError(f"Online speech transcription failed: {exc}") from exc
+        text = str(data.get("text", "")).strip()
+        detected = str(data.get("language", language if language != "auto" else "und"))
+        if not text:
+            raise RuntimeError("The speech provider returned an empty transcript.")
+        return Transcript(text, detected, self.model)
+
+
+class VoskTranscriber:
+    """Offline Vosk recognizer. Supply a downloaded, unpacked model directory."""
+    def __init__(self, model_path: str | Path, sample_rate: int = 16000):
+        self.model_path, self.sample_rate = Path(model_path), sample_rate
+
+    def transcribe(self, audio_path: str | Path, language: str = "auto") -> Transcript:
+        try:
+            import wave
+            from vosk import Model, KaldiRecognizer
+        except ImportError as exc:
+            raise RuntimeError("Install the optional 'vosk' package for offline Vosk recognition.") from exc
+        if not self.model_path.is_dir():
+            raise FileNotFoundError(f"Vosk model directory not found: {self.model_path}")
+        with wave.open(str(audio_path), "rb") as wav:
+            if wav.getnchannels() != 1 or wav.getsampwidth() != 2:
+                raise ValueError("Vosk requires mono, 16-bit PCM WAV audio.")
+            recognizer = KaldiRecognizer(Model(str(self.model_path)), wav.getframerate())
+            parts = []
+            while True:
+                chunk = wav.readframes(4000)
+                if not chunk:
+                    break
+                if recognizer.AcceptWaveform(chunk):
+                    result = json.loads(recognizer.Result())
+                    if result.get("text"):
+                        parts.append(result["text"])
+            final = json.loads(recognizer.FinalResult())
+            if final.get("text"):
+                parts.append(final["text"])
+        return Transcript(" ".join(parts), language if language != "auto" else "und", "vosk")
+
+
+class FasterWhisperTranscriber:
+    """Offline Whisper adapter; model is downloaded by faster-whisper on first use."""
+    def __init__(self, model_size: str = "small", device: str = "cpu", compute_type: str = "int8"):
+        self.model_size, self.device, self.compute_type = model_size, device, compute_type
+        self._model = None
+
+    def transcribe(self, audio_path: str | Path, language: str = "auto") -> Transcript:
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as exc:
+            raise RuntimeError("Install faster-whisper to use the offline Whisper provider.") from exc
+        if self._model is None:
+            self._model = WhisperModel(self.model_size, device=self.device, compute_type=self.compute_type)
+        lang = None if language == "auto" else language
+        segments, info = self._model.transcribe(str(audio_path), language=lang, vad_filter=True)
+        collected = tuple({"start": s.start, "end": s.end, "text": s.text.strip()} for s in segments)
+        text = " ".join(s["text"] for s in collected).strip()
+        return Transcript(text, getattr(info, "language", "und") or "und", f"faster-whisper:{self.model_size}", collected)
+
+
+class MicrophoneCapture:
+    """Bounded microphone capture; oldest audio is dropped to preserve live latency."""
+    def __init__(self, sample_rate: int = 16000, channels: int = 1, max_chunks: int = 25,
+                 device=None):
+        self.sample_rate, self.channels, self.max_chunks, self.device = sample_rate, channels, max_chunks, device
+        self._queue: queue.Queue = queue.Queue(maxsize=max_chunks)
+        self._stream = None
+        self.dropped_chunks = 0
+        self.last_error = None
+
+    def start(self):
+        if self._stream is not None:
+            return
+        try:
+            import sounddevice as sd
+        except ImportError as exc:
+            raise RuntimeError("Install sounddevice to capture a microphone.") from exc
+        def callback(indata, frames, time_info, status):
+            if status:
+                self.last_error = str(status)
+            data = bytes(indata)
+            try:
+                self._queue.put_nowait(data)
+            except queue.Full:
+                try:
+                    self._queue.get_nowait()
+                    self.dropped_chunks += 1
+                except queue.Empty:
+                    pass
+                try:
+                    self._queue.put_nowait(data)
+                except queue.Full:
+                    self.dropped_chunks += 1
+        self._stream = sd.RawInputStream(samplerate=self.sample_rate, channels=self.channels,
+                                         dtype="int16", blocksize=1600, device=self.device,
+                                         callback=callback)
+        self._stream.start()
+
+    def read_chunk(self, timeout: float = 1.0) -> bytes:
+        return self._queue.get(timeout=timeout)
+
+    def stop(self):
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            stream.stop()
+            stream.close()
+        while True:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
+
+
+def transcribe_for_audience(transcriber: Transcriber, audio_path: str | Path,
+                            source_language: str = "auto", mode: str = "single_language",
+                            translator=None) -> dict:
+    """Transcribe original speech; only invoke a translator in multilingual mode."""
+    transcript = transcriber.transcribe(audio_path, source_language)
+    translations = {}
+    if mode == "multilingual_translation":
+        if translator is None:
+            raise RuntimeError("Multilingual mode requires a configured translation provider.")
+        translations = dict(translator.translate(transcript.text, transcript.language))
+    elif mode != "single_language":
+        raise ValueError("Unsupported audience language mode")
+    return {"original_text": transcript.text, "source_language": transcript.language,
+            "mode": mode, "translations": translations, "provider": transcript.provider}
