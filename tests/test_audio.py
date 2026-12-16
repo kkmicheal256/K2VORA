@@ -1,5 +1,7 @@
 import unittest
 import numpy as np
+import queue
+from k2vora.production import FFmpegStreamOutput
 from k2vora.audio import AudioInputMixer
 
 class AudioMixerTests(unittest.TestCase):
@@ -28,6 +30,27 @@ class AudioMixerTests(unittest.TestCase):
         a.latest=np.ones((2,2),dtype=np.float32)*0.5
         mixer.configure("Mic",muted=True)
         self.assertEqual(mixer.mix_latest().shape,(0,2))
+
+    def test_consume_mix_clears_captured_audio_blocks(self):
+        mixer=AudioInputMixer()
+        channel=mixer.add_input("Mic")
+        channel.latest=np.ones((8,2),dtype=np.float32)*0.25
+        result=mixer.mix_latest(consume=True)
+        self.assertEqual(result.shape,(8,2))
+        self.assertIsNone(channel.latest)
+        self.assertEqual(mixer.mix_latest().shape,(0,2))
+
+    def test_ffmpeg_audio_queue_accepts_pcm_without_blocking(self):
+        class RunningProcess:
+            def poll(self):
+                return None
+        output=FFmpegStreamOutput()
+        output.process=RunningProcess()
+        output._audio_queue=queue.Queue(maxsize=2)
+        pcm=b"\\x00\\x00\\x80?"
+        output.write_audio(pcm)
+        self.assertEqual(output._audio_queue.get_nowait(),pcm)
+        output.process=None
 
 if __name__=="__main__":
     unittest.main()
