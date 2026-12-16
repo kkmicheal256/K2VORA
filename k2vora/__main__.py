@@ -29,7 +29,7 @@ def main():
     from .ministry import ChurchProfile, ChurchProfileStore, AudienceLanguageMode
     from .public_portal import PortalSettings, PortalSettingsStore, generate_public_portal
     from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS, compose_camera_transition
-    from .production import MediaAssetLibrary, CameraInput, CameraSwitcher, FFmpegStreamOutput
+    from .production import MediaAssetLibrary, CameraInput, CameraSwitcher, FFmpegStreamOutput, VideoStreamClock
     from .audio import AudioInputMixer, AudioStreamClock
 
     root = data_directory()
@@ -712,16 +712,28 @@ def main():
     graphics_layout.addWidget(stream_box)
     stream_output = FFmpegStreamOutput()
     stream_timer = QTimer(window)
-    stream_timer.setInterval(40)
+    stream_timer.setInterval(33)
     audio_stream_clock = None
+    video_stream_clock = None
 
     def push_stream_frame():
         if audio_stream_clock is not None and audio_stream_clock.last_error is not None:
             error = audio_stream_clock.last_error
             stream_timer.stop()
             audio_stream_clock.stop()
+            if video_stream_clock is not None:
+                video_stream_clock.stop()
             stream_output.stop()
             stream_status.setText("Audio stream clock failed: " + str(error))
+            return
+        if video_stream_clock is not None and video_stream_clock.last_error is not None:
+            error = video_stream_clock.last_error
+            stream_timer.stop()
+            video_stream_clock.stop()
+            if audio_stream_clock is not None:
+                audio_stream_clock.stop()
+            stream_output.stop()
+            stream_status.setText("Video stream clock failed: " + str(error))
             return
         if not stream_output.running:
             stream_timer.stop()
@@ -729,17 +741,20 @@ def main():
             return
         frame = output.canvas.grab().toImage().convertToFormat(QImage.Format.Format_RGBA8888)
         try:
-            stream_output.write_frame(frame.bits().tobytes())
+            video_stream_clock.submit(frame.bits().tobytes())
         except Exception as exc:
             stream_timer.stop()
+            if video_stream_clock is not None:
+                video_stream_clock.stop()
             stream_output.stop()
             stream_status.setText("Stream error: " + str(exc))
 
     def start_stream():
-        nonlocal audio_stream_clock
+        nonlocal audio_stream_clock, video_stream_clock
         try:
             output.show()
-            frame = output.canvas.grab().toImage()
+            frame = output.canvas.grab().toImage().convertToFormat(QImage.Format.Format_RGBA8888)
+            first_frame = frame.bits().tobytes()
             audio_active = any(channel.stream is not None for channel in audio_mixer.inputs.values())
             if audio_active:
                 stream_output.start_av(stream_url.text().strip(), frame.width(), frame.height(),
@@ -755,29 +770,49 @@ def main():
             else:
                 stream_output.start(stream_url.text().strip(), frame.width(), frame.height(), fps=25)
                 stream_status.setText("Streaming program video only. Start audio inputs before streaming to include audio.")
+            video_stream_clock = VideoStreamClock(
+                stream_output.write_frame, fps=25, initial_frame=first_frame, queue_size=4
+            )
+            video_stream_clock.start()
             stream_timer.start()
         except Exception as exc:
+            if video_stream_clock is not None:
+                video_stream_clock.stop()
+                video_stream_clock = None
+            if audio_stream_clock is not None:
+                audio_stream_clock.stop()
+                audio_stream_clock = None
+            stream_output.stop()
             QMessageBox.warning(window, "Stream could not start", str(exc))
             stream_status.setText("Not streaming: " + str(exc))
 
     def stop_stream():
-        nonlocal audio_stream_clock
+        nonlocal audio_stream_clock, video_stream_clock
         stream_timer.stop()
+        if video_stream_clock is not None:
+            video_stream_clock.stop()
+            video_stream_clock = None
         if audio_stream_clock is not None:
             audio_stream_clock.stop()
             audio_stream_clock = None
         sent = stream_output.audio_chunks_sent
         dropped = stream_output.audio_chunks_dropped
         high_water = stream_output.audio_queue_high_water
+        video_written = 0
+        video_repeated = 0
+        video_dropped = 0
+        if video_stream_clock is not None:
+            video_written = video_stream_clock.frames_written
+            video_repeated = video_stream_clock.frames_repeated
+            video_dropped = video_stream_clock.frames_dropped
         stream_output.stop()
-        if sent or dropped or high_water:
-            stream_status.setText(f"Stream stopped · audio blocks sent: {sent} · dropped: {dropped} · queue peak: {high_water}")
-        else:
-            stream_status.setText("Stream stopped.")
+        stream_status.setText(
+            f"Stream stopped · audio sent: {sent} · audio dropped: {dropped} · audio queue peak: {high_water}"
+        )
 
     stream_start.clicked.connect(start_stream)
     stream_stop.clicked.connect(stop_stream)
-    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), camera_transition_timer.stop(), stream_timer.stop(), (audio_stream_clock.stop() if audio_stream_clock is not None else None), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all(), audio_mixer.stop_monitor()))
+    window.destroyed.connect(lambda: (media_timer.stop(), camera_input.close(), camera_switcher.close(), camera_transition_timer.stop(), stream_timer.stop(), (video_stream_clock.stop() if video_stream_clock is not None else None), (audio_stream_clock.stop() if audio_stream_clock is not None else None), stream_output.stop(), audio_meter_timer.stop(), audio_mixer.stop_all(), audio_mixer.stop_monitor()))
 
     # Direct Bible-library connection: select a licensed local edition and send a verse.
     bible_box=QGroupBox("Bible Library → Live Broadcast")
