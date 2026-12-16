@@ -156,12 +156,13 @@ footer{{text-align:center;color:#5d6875;padding:2rem;font-size:.9rem}}
 </main><footer>Ministry information supplied by {name}.</footer>
 </body></html>"""
     (output / "index.html").write_text(html, encoding="utf-8")
+    viewer_html = generate_audience_viewer(output)
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "ministry": asdict(profile),
         "public_portal_url": portal_url,
         "public_download_url": download_url,
-        "files": ["index.html", "portal-qr.png", "download-qr.png"],
+        "files": ["index.html", "viewer.html", "portal-qr.png", "download-qr.png"],
         "hosting_note": "Upload this folder to an HTTPS web host. QR codes point to the configured URLs; generation does not publish or host the files."
     }
     (output / "publishing-manifest.json").write_text(
@@ -172,8 +173,59 @@ footer{{text-align:center;color:#5d6875;padding:2rem;font-size:.9rem}}
         "portal_qr": str(qr_portal),
         "download_qr": str(qr_download),
         "manifest": str(output / "publishing-manifest.json"),
+        "viewer_html": viewer_html,
     }
 
+
+
+def generate_audience_viewer(output_directory: str | Path) -> str:
+    """Write a responsive audience page that safely polls audience-live.json."""
+    output = Path(output_directory)
+    output.mkdir(parents=True, exist_ok=True)
+    destination = output / "viewer.html"
+    html = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101827"><title>Live Ministry Message</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101827;color:#f7f8fb}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1.25rem}
+main{width:min(900px,100%);background:#1b2940;border:1px solid #34445e;border-radius:22px;padding:clamp(1.25rem,4vw,3rem);box-shadow:0 20px 70px #0005}
+.eyebrow{letter-spacing:.14em;text-transform:uppercase;color:#9fb5d4;font-size:.8rem}
+#message{font-size:clamp(1.8rem,5vw,3.4rem);line-height:1.25;white-space:pre-wrap;overflow-wrap:anywhere;margin:2rem 0}
+.meta{color:#b9c7da;font-size:.95rem;display:flex;gap:.7rem;flex-wrap:wrap}
+#status{color:#9fd7b0;margin-top:2rem;font-size:.9rem}
+</style></head><body><main><div class="eyebrow">Live ministry message</div>
+<div id="message" role="status" aria-live="polite">Waiting for the next message…</div>
+<div class="meta"><span id="language">Language: —</span><span id="mode"></span></div>
+<div id="updated" class="meta"></div><div id="status">Connecting to live updates…</div></main>
+<script>
+(() => {
+  const message=document.getElementById("message"), language=document.getElementById("language");
+  const mode=document.getElementById("mode"), updated=document.getElementById("updated");
+  const status=document.getElementById("status"); let lastUpdated="";
+  async function refresh() {
+    try {
+      const response=await fetch("audience-live.json?ts="+Date.now(),{cache:"no-store"});
+      if(!response.ok) throw new Error("No live message has been published yet.");
+      const data=await response.json();
+      if(!data || typeof data!=="object" || typeof data.original_text!=="string")
+        throw new Error("The live message file has an invalid format.");
+      const stamp=typeof data.updated_at==="string"?data.updated_at:"";
+      if(stamp!==lastUpdated) {
+        message.textContent=data.original_text || "The operator has not entered a message.";
+        language.textContent="Language: "+(typeof data.source_language==="string"?data.source_language:"unspecified");
+        mode.textContent=data.mode==="single_language"?"Single language · translations off":
+          (data.mode==="multilingual_translation"?"Multilingual mode":"Language mode");
+        updated.textContent=stamp?"Updated: "+stamp:""; lastUpdated=stamp;
+      }
+      status.textContent="Live updates connected · checking every 3 seconds";
+    } catch(error) { status.textContent=error && error.message?error.message:"Live updates temporarily unavailable."; }
+  }
+  refresh(); window.setInterval(refresh,3000);
+})();
+</script></body></html>"""
+    destination.write_text(html, encoding="utf-8")
+    return str(destination)
 
 
 def publish_audience_update(output_directory: str | Path, original_text: str,
