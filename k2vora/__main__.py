@@ -762,10 +762,70 @@ def main():
 
     lyrics_box = QGroupBox("Lyrics / Text Overlay")
     lyrics_layout = QVBoxLayout(lyrics_box)
+    from .lyrics import LyricsLibrary
+    lyrics_library = LyricsLibrary(root / "lyrics.sqlite")
+    lyrics_title = QLineEdit()
+    lyrics_title.setPlaceholderText("Song title or presentation name")
+    lyrics_saved_choice = QComboBox()
+    lyrics_saved_choice.addItem("Choose saved song / presentation…", None)
+    lyrics_layout.addWidget(lyrics_title)
+    saved_lyrics_row = QHBoxLayout()
+    saved_lyrics_row.addWidget(lyrics_saved_choice, 1)
+    lyrics_save_button = QPushButton("SAVE / UPDATE")
+    lyrics_load_button = QPushButton("LOAD")
+    lyrics_delete_button = QPushButton("DELETE")
+    saved_lyrics_row.addWidget(lyrics_save_button)
+    saved_lyrics_row.addWidget(lyrics_load_button)
+    saved_lyrics_row.addWidget(lyrics_delete_button)
+    lyrics_layout.addLayout(saved_lyrics_row)
     lyrics_editor = QTextEdit()
     lyrics_editor.setPlaceholderText("Enter lyrics, announcements or speaker notes…")
     lyrics_editor.setMaximumHeight(100)
     lyrics_layout.addWidget(lyrics_editor)
+
+    def refresh_saved_lyrics(selected_id=None):
+        lyrics_saved_choice.blockSignals(True)
+        lyrics_saved_choice.clear()
+        lyrics_saved_choice.addItem("Choose saved song / presentation…", None)
+        for song_id, song_title in lyrics_library.list_songs():
+            lyrics_saved_choice.addItem(song_title, song_id)
+        if selected_id is not None:
+            index = lyrics_saved_choice.findData(selected_id)
+            if index >= 0:
+                lyrics_saved_choice.setCurrentIndex(index)
+        lyrics_saved_choice.blockSignals(False)
+
+    def save_lyrics_song():
+        try:
+            song_id = lyrics_library.save(lyrics_title.text(), lyrics_editor.toPlainText())
+            refresh_saved_lyrics(song_id)
+            graphics_status.setText("Saved lyrics: " + lyrics_title.text().strip())
+        except Exception as exc:
+            QMessageBox.warning(window, "Lyrics not saved", str(exc))
+
+    def load_lyrics_song():
+        song_id = lyrics_saved_choice.currentData()
+        if song_id is None:
+            return
+        song = lyrics_library.get(song_id)
+        if song:
+            lyrics_title.setText(song[0])
+            lyrics_editor.setPlainText(song[1])
+
+    def delete_lyrics_song():
+        song_id = lyrics_saved_choice.currentData()
+        if song_id is None:
+            return
+        if lyrics_library.delete(song_id):
+            lyrics_title.clear()
+            lyrics_editor.clear()
+            refresh_saved_lyrics()
+            graphics_status.setText("Saved lyrics deleted.")
+
+    lyrics_save_button.clicked.connect(save_lyrics_song)
+    lyrics_load_button.clicked.connect(load_lyrics_song)
+    lyrics_delete_button.clicked.connect(delete_lyrics_song)
+    refresh_saved_lyrics()
     lyrics_row = QHBoxLayout()
     lyrics_preview_button = QPushButton("SHOW LYRICS IN PREVIEW")
     lyrics_program_button = QPushButton("TAKE LYRICS TO PROGRAM")
