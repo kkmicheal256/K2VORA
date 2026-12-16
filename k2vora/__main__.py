@@ -2002,7 +2002,6 @@ def main():
             ))
         online_bible_open.clicked.connect(open_online_bible)
         online_bible_query.returnPressed.connect(open_online_bible)
-        open_online_bible()
     except ImportError:
         fallback = QLabel("The embedded web reader is unavailable in this installation. Install the PySide6 WebEngine component to enable it.")
         fallback.setWordWrap(True)
