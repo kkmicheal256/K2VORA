@@ -369,11 +369,14 @@ def main():
     camera_row.addWidget(camera_start)
     camera_row.addWidget(camera_stop)
     media_form.addRow("Live camera", camera_row)
+    take_preview_button = QPushButton("TAKE PREVIEW TO PROGRAM")
+    media_form.addRow(take_preview_button)
     graphics_layout.addWidget(media_box)
     camera_input = CameraInput()
     media_library = MediaAssetLibrary(root / "media")
     media_timer = QTimer(window)
     media_timer.setInterval(33)
+    latest_media_image = None
 
     def refresh_media_choices():
         selected = media_choice.currentData()
@@ -386,10 +389,11 @@ def main():
         media_choice.blockSignals(False)
 
     def clear_media():
+        nonlocal latest_media_image
         media_timer.stop()
         camera_input.close()
+        latest_media_image = None
         graphics_preview.set_media_image(None)
-        output.canvas.set_media_image(None)
         graphics_status.setText("Using built-in animated scene.")
 
     def import_media_asset():
@@ -416,8 +420,9 @@ def main():
             if image.isNull():
                 QMessageBox.warning(window, "Graphic unavailable", "Could not read this image.")
                 return
+            nonlocal latest_media_image
+            latest_media_image = image
             graphics_preview.set_media_image(image)
-            output.canvas.set_media_image(image)
             graphics_status.setText("Imported graphic loaded: " + Path(path).name)
         else:
             try:
@@ -442,8 +447,17 @@ def main():
             return
         height, width, channels = frame.shape
         image = QImage(frame.data, width, height, channels * width, QImage.Format.Format_BGR888).copy()
+        nonlocal latest_media_image
+        latest_media_image = image
         graphics_preview.set_media_image(image)
-        output.canvas.set_media_image(image)
+
+    def take_preview_to_program():
+        output.set_settings(current_graphics_settings())
+        output.canvas.set_media_image(latest_media_image)
+        output.transition()
+        if not output.isVisible():
+            output.show()
+        graphics_status.setText("Preview taken to program output.")
 
     def take_preview_to_program():
         output.set_settings(current_graphics_settings())
