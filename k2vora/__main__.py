@@ -1,6 +1,10 @@
 """K2VORA desktop entry point with first-run ministry setup."""
 import os
 import sys
+import threading
+import queue
+import wave
+import tempfile
 from pathlib import Path
 
 
@@ -974,6 +978,483 @@ def main():
 
     generate_button.clicked.connect(generate_portal_package)
     tabs.addTab(portal_page, "Public Portal & QR")
+
+
+    # Voice Recognition & Live Captions — real microphone capture with provider adapters.
+    from .voice import (MicrophoneCapture, OpenAIWhisperTranscriber, VoskTranscriber,
+                        FasterWhisperTranscriber, get_openai_api_key)
+    from .finance import MinistryDatabase
+
+    voice_page = QWidget()
+    voice_layout = QVBoxLayout(voice_page)
+    voice_layout.addWidget(QLabel("<h2>Voice Recognition & Live Captions</h2>"))
+    voice_layout.addWidget(QLabel(
+        "Capture a live microphone, transcribe short speech segments, detect language where "
+        "the selected provider supports it, and publish the original transcript to the audience viewer."
+    ))
+    voice_form = QFormLayout()
+    voice_provider = QComboBox()
+    voice_provider.addItem("Online — OpenAI Whisper", "openai")
+    voice_provider.addItem("Offline — Vosk model", "vosk")
+    voice_provider.addItem("Offline — Whisper (faster-whisper)", "faster_whisper")
+    voice_provider.addItem("Automatic language detection", "auto")
+    voice_form.addRow("Recognition provider", voice_provider)
+    voice_device = QComboBox()
+    voice_refresh_devices = QPushButton("REFRESH MICROPHONES")
+    voice_device_row = QHBoxLayout()
+    voice_device_row.addWidget(voice_device)
+    voice_device_row.addWidget(voice_refresh_devices)
+    voice_form.addRow("Microphone", voice_device_row)
+    voice_language = QComboBox()
+    for label, code in [
+        ("Automatic detection", "auto"), ("English", "en"), ("Luganda", "lg"),
+        ("Swahili", "sw"), ("Runyankole", "nyn"), ("Lusoga", "xog"),
+        ("Acholi", "ach"), ("Ateso", "teo"), ("Tajik", "tg"),
+        ("Arabic", "ar"), ("French", "fr"), ("Portuguese", "pt"),
+        ("Spanish", "es"), ("Chinese", "zh"), ("Hindi", "hi")
+    ]:
+        voice_language.addItem(label, code)
+    voice_language.setCurrentIndex(max(0, voice_language.findData(audience_settings.source_language)))
+    voice_form.addRow("Spoken language", voice_language)
+    openai_key = QLineEdit()
+    openai_key.setEchoMode(QLineEdit.EchoMode.Password)
+    openai_key.setPlaceholderText("Paste OpenAI API key — stored in Windows Credential Manager")
+    voice_form.addRow("OpenAI API key", openai_key)
+    vosk_path = QLineEdit(str(root / "voice-models" / "vosk"))
+    vosk_choose = QPushButton("CHOOSE VOSK MODEL FOLDER…")
+    vosk_row = QHBoxLayout()
+    vosk_row.addWidget(vosk_path)
+    vosk_row.addWidget(vosk_choose)
+    voice_form.addRow("Offline Vosk model", vosk_row)
+    whisper_model = QComboBox()
+    whisper_model.addItems(["tiny", "base", "small", "medium"])
+    whisper_model.setCurrentText("small")
+    voice_form.addRow("Offline Whisper model", whisper_model)
+    voice_layout.addLayout(voice_form)
+    voice_controls = QHBoxLayout()
+    voice_start = QPushButton("START LIVE RECOGNITION")
+    voice_stop = QPushButton("STOP RECOGNITION")
+    voice_stop.setEnabled(False)
+    voice_controls.addWidget(voice_start)
+    voice_controls.addWidget(voice_stop)
+    voice_layout.addLayout(voice_controls)
+    voice_status = QLabel("Ready. Select a provider and microphone. Online mode requires an API key.")
+    voice_status.setWordWrap(True)
+    voice_layout.addWidget(voice_status)
+    voice_transcript = QTextEdit()
+    voice_transcript.setPlaceholderText("Live transcript will appear here…")
+    voice_transcript.setMinimumHeight(150)
+    voice_layout.addWidget(voice_transcript, 1)
+    voice_actions = QHBoxLayout()
+    voice_to_graphics = QPushButton("SEND TRANSCRIPT TO GRAPHICS / LYRICS")
+    voice_publish = QPushButton("PUBLISH TO AUDIENCE VIEWER")
+    voice_speak = QPushButton("READ TRANSCRIPT ALOUD")
+    voice_actions.addWidget(voice_to_graphics)
+    voice_actions.addWidget(voice_publish)
+    voice_actions.addWidget(voice_speak)
+    voice_layout.addLayout(voice_actions)
+    voice_layout.addWidget(QLabel(
+        "Recognition runs in short audio windows on a background worker. First use of an offline "
+        "Whisper model may download model files; Vosk needs a separately installed language model. "
+        "Single-language mode never calls a translation provider."
+    ))
+    tabs.addTab(voice_page, "Voice Recognition")
+
+    voice_capture = None
+    voice_timer = QTimer(window)
+    voice_timer.setInterval(100)
+    voice_chunks = []
+    voice_busy = [False]
+    voice_results = queue.Queue()
+    voice_transcriber = [None]
+    voice_temp_files = []
+    voice_last_language = [str(voice_language.currentData() or "auto")]
+
+    def refresh_voice_devices():
+        voice_device.clear()
+        try:
+            import sounddevice as sd
+            for index, device in enumerate(sd.query_devices()):
+                if int(device.get("max_input_channels", 0)) > 0:
+                    voice_device.addItem(f"{index}: {device['name']}", index)
+            voice_status.setText(f"Microphones available: {voice_device.count()}")
+        except Exception as exc:
+            voice_status.setText("Microphone scan failed: " + str(exc))
+
+    def choose_vosk_model():
+        folder = QFileDialog.getExistingDirectory(window, "Choose unpacked Vosk model folder", vosk_path.text())
+        if folder:
+            vosk_path.setText(folder)
+
+    def save_voice_api_key():
+        key = openai_key.text().strip()
+        if not key:
+            QMessageBox.information(window, "OpenAI key", "Enter a key first.")
+            return
+        try:
+            import keyring
+            keyring.set_password("K2VORA", "openai", key)
+            openai_key.clear()
+            voice_status.setText("OpenAI key saved in Windows Credential Manager.")
+        except Exception as exc:
+            QMessageBox.warning(window, "Secure storage unavailable",
+                                "Could not save the key securely. Set K2VORA_OPENAI_API_KEY in the environment instead. " + str(exc))
+
+    def make_voice_transcriber():
+        provider = voice_provider.currentData()
+        lang = str(voice_language.currentData() or "auto")
+        if provider == "openai":
+            if openai_key.text().strip():
+                save_voice_api_key()
+            return OpenAIWhisperTranscriber(model="whisper-1")
+        if provider == "vosk":
+            return VoskTranscriber(vosk_path.text().strip())
+        if provider == "faster_whisper":
+            return FasterWhisperTranscriber(model_size=whisper_model.currentText())
+        raise ValueError("Select OpenAI, Vosk or offline Whisper as the recognition provider.")
+
+    def finish_voice_segment(audio_bytes):
+        if voice_busy[0]:
+            voice_status.setText("Recognition is catching up; one audio window was skipped to keep latency bounded.")
+            return
+        voice_busy[0] = True
+        handle = tempfile.NamedTemporaryFile(prefix="k2vora-voice-", suffix=".wav", delete=False)
+        path = handle.name
+        handle.close()
+        voice_temp_files.append(path)
+        with wave.open(path, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(16000)
+            wav.writeframes(audio_bytes)
+        transcriber = voice_transcriber[0]
+        lang = str(voice_language.currentData() or "auto")
+        def run_transcription():
+            try:
+                result = transcriber.transcribe(path, lang)
+                voice_results.put(("ok", result, path))
+            except Exception as exc:
+                voice_results.put(("error", str(exc), path))
+        threading.Thread(target=run_transcription, daemon=True, name="K2VORA-VoiceWorker").start()
+        voice_status.setText("Transcribing captured speech…")
+
+    def poll_voice():
+        nonlocal voice_capture
+        if voice_capture is not None:
+            try:
+                while len(voice_chunks) < 50:
+                    voice_chunks.append(voice_capture.read_chunk(timeout=0.001))
+            except queue.Empty:
+                pass
+            if len(voice_chunks) >= 50:
+                segment = b"".join(voice_chunks[:50])
+                del voice_chunks[:50]
+                finish_voice_segment(segment)
+        try:
+            while True:
+                kind, payload, path = voice_results.get_nowait()
+                voice_busy[0] = False
+                try:
+                    Path(path).unlink(missing_ok=True)
+                except Exception:
+                    pass
+                if kind == "ok":
+                    transcript = payload
+                    existing = voice_transcript.toPlainText().strip()
+                    voice_transcript.setPlainText((existing + "\\n" if existing else "") + transcript.text)
+                    voice_last_language[0] = transcript.language or str(voice_language.currentData() or "und")
+                    voice_status.setText(
+                        f"Recognized · language: {voice_last_language[0]} · provider: {transcript.provider} · "
+                        f"microphone dropped chunks: {voice_capture.dropped_chunks if voice_capture else 0}"
+                    )
+                    try:
+                        mode = str(language_mode.currentData())
+                        publish_audience_update(root / "public_portal", transcript.text,
+                                                 voice_last_language[0], mode, {})
+                    except Exception as exc:
+                        voice_status.setText("Transcript recognized; audience publish failed: " + str(exc))
+                else:
+                    voice_status.setText("Recognition error: " + str(payload))
+        except queue.Empty:
+            pass
+
+    def start_voice():
+        nonlocal voice_capture
+        try:
+            voice_transcriber[0] = make_voice_transcriber()
+            device = voice_device.currentData()
+            voice_capture = MicrophoneCapture(sample_rate=16000, channels=1, max_chunks=120, device=device)
+            voice_capture.start()
+            voice_chunks.clear()
+            voice_timer.start()
+            voice_start.setEnabled(False)
+            voice_stop.setEnabled(True)
+            voice_status.setText("Microphone is live. Capturing speech in five-second windows…")
+        except Exception as exc:
+            voice_capture = None
+            QMessageBox.warning(window, "Voice recognition could not start", str(exc))
+            voice_status.setText("Not listening: " + str(exc))
+
+    def stop_voice():
+        nonlocal voice_capture
+        voice_timer.stop()
+        if voice_capture is not None:
+            voice_capture.stop()
+            voice_capture = None
+        voice_chunks.clear()
+        voice_start.setEnabled(True)
+        voice_stop.setEnabled(False)
+        voice_status.setText("Microphone stopped. Completed transcription jobs may still finish.")
+
+    def send_voice_to_graphics():
+        text = voice_transcript.toPlainText().strip()
+        if not text:
+            QMessageBox.information(window, "Voice captions", "No transcript is available yet.")
+            return
+        title_text.setText(text[-500:])
+        subtitle_text.setText("LIVE TRANSCRIPTION")
+        settings = current_graphics_settings()
+        settings.title = text[-500:]
+        settings.subtitle = "LIVE TRANSCRIPTION"
+        output.set_settings(settings)
+        output.transition()
+        if not output.isVisible():
+            output.show()
+        graphics_status.setText("Live voice transcript sent to program graphics.")
+
+    def publish_voice_transcript():
+        text = voice_transcript.toPlainText().strip()
+        if not text:
+            QMessageBox.information(window, "Audience viewer", "No transcript is available yet.")
+            return
+        try:
+            publish_audience_update(root / "public_portal", text, voice_last_language[0],
+                                    str(language_mode.currentData()), {})
+            voice_status.setText("Transcript published to local audience-live.json. Upload/sync the portal folder to make it public.")
+        except Exception as exc:
+            QMessageBox.warning(window, "Audience publish failed", str(exc))
+
+    def speak_voice_transcript():
+        text = voice_transcript.toPlainText().strip()
+        if not text:
+            return
+        def speak():
+            try:
+                import pyttsx3
+                engine = pyttsx3.init()
+                engine.say(text)
+                engine.runAndWait()
+            except Exception as exc:
+                voice_results.put(("error", "Voice playback failed: " + str(exc), ""))
+        threading.Thread(target=speak, daemon=True, name="K2VORA-VoicePlayback").start()
+
+    voice_refresh_devices.clicked.connect(refresh_voice_devices)
+    vosk_choose.clicked.connect(choose_vosk_model)
+    voice_start.clicked.connect(start_voice)
+    voice_stop.clicked.connect(stop_voice)
+    voice_to_graphics.clicked.connect(send_voice_to_graphics)
+    voice_publish.clicked.connect(publish_voice_transcript)
+    voice_speak.clicked.connect(speak_voice_transcript)
+    voice_timer.timeout.connect(poll_voice)
+    refresh_voice_devices()
+    window.destroyed.connect(lambda: (voice_timer.stop(), voice_capture.stop() if voice_capture is not None else None))
+
+    # Ministry administration and finance workspace, persisted in the local ministry database.
+    admin_page = QWidget()
+    admin_layout = QVBoxLayout(admin_page)
+    admin_layout.addWidget(QLabel("<h2>Church Administration & Finance</h2>"))
+    admin_layout.addWidget(QLabel("Manage members, departments, attendance, events, income and expenses. Transactions are locally recorded; this is not a bank or mobile-money payment gateway."))
+    ministry_db = MinistryDatabase(root / "ministry.sqlite")
+    admin_tabs = QTabWidget()
+    member_page = QWidget()
+    member_layout = QVBoxLayout(member_page)
+    member_form = QFormLayout()
+    member_name = QLineEdit()
+    member_number = QLineEdit()
+    member_phone = QLineEdit()
+    member_email = QLineEdit()
+    member_form.addRow("Full name", member_name)
+    member_form.addRow("Member number", member_number)
+    member_form.addRow("Phone", member_phone)
+    member_form.addRow("Email", member_email)
+    member_add = QPushButton("ADD MEMBER")
+    member_form.addRow(member_add)
+    member_layout.addLayout(member_form)
+    member_table = QTableWidget(0, 5)
+    member_table.setHorizontalHeaderLabels(["ID", "Member no.", "Name", "Phone", "Email"])
+    member_table.horizontalHeader().setStretchLastSection(True)
+    member_layout.addWidget(member_table)
+    def refresh_members():
+        with ministry_db.session() as db:
+            rows = db.execute("SELECT id,member_no,full_name,phone,email FROM members ORDER BY full_name").fetchall()
+        member_table.setRowCount(len(rows))
+        for row_index, row in enumerate(rows):
+            for col, value in enumerate(row):
+                member_table.setItem(row_index, col, QTableWidgetItem(str(value or "")))
+    def add_member_ui():
+        try:
+            ministry_db.add_member(member_name.text(), member_number.text(), member_phone.text(), member_email.text())
+            member_name.clear(); member_number.clear(); member_phone.clear(); member_email.clear()
+            refresh_members()
+        except Exception as exc:
+            QMessageBox.warning(window, "Member not saved", str(exc))
+    member_add.clicked.connect(add_member_ui)
+    admin_tabs.addTab(member_page, "Members")
+
+    dept_page = QWidget()
+    dept_layout = QVBoxLayout(dept_page)
+    dept_form = QFormLayout()
+    dept_name = QLineEdit()
+    dept_description = QLineEdit()
+    dept_form.addRow("Department name", dept_name)
+    dept_form.addRow("Description", dept_description)
+    dept_add = QPushButton("ADD DEPARTMENT")
+    dept_form.addRow(dept_add)
+    dept_layout.addLayout(dept_form)
+    dept_table = QTableWidget(0, 3)
+    dept_table.setHorizontalHeaderLabels(["ID", "Department", "Description"])
+    dept_layout.addWidget(dept_table)
+    def refresh_departments():
+        with ministry_db.session() as db:
+            rows = db.execute("SELECT id,name,description FROM departments ORDER BY name").fetchall()
+        dept_table.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            for j, value in enumerate(row):
+                dept_table.setItem(i, j, QTableWidgetItem(str(value or "")))
+    def add_department_ui():
+        try:
+            ministry_db.add_department(dept_name.text(), dept_description.text())
+            dept_name.clear(); dept_description.clear(); refresh_departments()
+        except Exception as exc:
+            QMessageBox.warning(window, "Department not saved", str(exc))
+    dept_add.clicked.connect(add_department_ui)
+    admin_tabs.addTab(dept_page, "Departments")
+
+    attendance_page = QWidget()
+    attendance_layout = QVBoxLayout(attendance_page)
+    attendance_form = QFormLayout()
+    attendee_name = QLineEdit()
+    service_name = QLineEdit()
+    attendance_form.addRow("Attendee name", attendee_name)
+    attendance_form.addRow("Service / meeting", service_name)
+    attendance_add = QPushButton("RECORD ATTENDANCE")
+    attendance_form.addRow(attendance_add)
+    attendance_table = QTableWidget(0, 4)
+    attendance_table.setHorizontalHeaderLabels(["ID", "Attendee", "Service", "Date/time"])
+    attendance_layout.addLayout(attendance_form)
+    attendance_layout.addWidget(attendance_table)
+    def refresh_attendance():
+        with ministry_db.session() as db:
+            rows = db.execute("SELECT id,attendee_name,service_name,attended_at FROM attendance ORDER BY id DESC LIMIT 500").fetchall()
+        attendance_table.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            for j, value in enumerate(row):
+                attendance_table.setItem(i, j, QTableWidgetItem(str(value or "")))
+    def add_attendance_ui():
+        try:
+            ministry_db.record_attendance(attendee_name.text(), service_name.text())
+            attendee_name.clear(); refresh_attendance()
+        except Exception as exc:
+            QMessageBox.warning(window, "Attendance not saved", str(exc))
+    attendance_add.clicked.connect(add_attendance_ui)
+    admin_tabs.addTab(attendance_page, "Attendance")
+
+    events_page = QWidget()
+    events_layout = QVBoxLayout(events_page)
+    events_form = QFormLayout()
+    event_title = QLineEdit()
+    event_start = QLineEdit()
+    event_start.setPlaceholderText("YYYY-MM-DD HH:MM")
+    event_location = QLineEdit()
+    events_form.addRow("Event title", event_title)
+    events_form.addRow("Start date/time", event_start)
+    events_form.addRow("Location", event_location)
+    event_add = QPushButton("ADD EVENT")
+    events_form.addRow(event_add)
+    events_table = QTableWidget(0, 4)
+    events_table.setHorizontalHeaderLabels(["ID", "Event", "Starts", "Location"])
+    events_layout.addLayout(events_form)
+    events_layout.addWidget(events_table)
+    def refresh_events():
+        with ministry_db.session() as db:
+            rows = db.execute("SELECT id,title,starts_at,location FROM events ORDER BY starts_at").fetchall()
+        events_table.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            for j, value in enumerate(row):
+                events_table.setItem(i, j, QTableWidgetItem(str(value or "")))
+    def add_event_ui():
+        try:
+            ministry_db.add_event(event_title.text(), event_start.text(), event_location.text())
+            event_title.clear(); refresh_events()
+        except Exception as exc:
+            QMessageBox.warning(window, "Event not saved", str(exc))
+    event_add.clicked.connect(add_event_ui)
+    admin_tabs.addTab(events_page, "Events")
+
+    finance_page = QWidget()
+    finance_layout = QVBoxLayout(finance_page)
+    finance_form = QFormLayout()
+    finance_kind = QComboBox()
+    finance_kind.addItem("Income / offering / donation", "income")
+    finance_kind.addItem("Expense", "expense")
+    finance_category = QLineEdit()
+    finance_category.setPlaceholderText("Offering, tithe, donation, transport…")
+    finance_amount = QLineEdit()
+    finance_amount.setPlaceholderText("Amount e.g. 25000.00")
+    finance_currency = QComboBox()
+    finance_currency.addItems(["UGX", "USD", "KES", "TZS", "RWF", "EUR", "GBP"])
+    finance_reference = QLineEdit()
+    finance_actor = QLineEdit("Administrator")
+    finance_description = QLineEdit()
+    finance_form.addRow("Transaction type", finance_kind)
+    finance_form.addRow("Category", finance_category)
+    finance_form.addRow("Amount", finance_amount)
+    finance_form.addRow("Currency", finance_currency)
+    finance_form.addRow("Receipt / reference", finance_reference)
+    finance_form.addRow("Recorded by", finance_actor)
+    finance_form.addRow("Description", finance_description)
+    finance_add = QPushButton("RECORD TRANSACTION")
+    finance_form.addRow(finance_add)
+    finance_summary = QLabel("Income: — · Expenses: — · Balance: —")
+    finance_layout.addLayout(finance_form)
+    finance_layout.addWidget(finance_summary)
+    finance_table = QTableWidget(0, 7)
+    finance_table.setHorizontalHeaderLabels(["ID", "Type", "Category", "Amount", "Currency", "Reference", "Date"])
+    finance_table.horizontalHeader().setStretchLastSection(True)
+    finance_layout.addWidget(finance_table)
+    def refresh_finance():
+        currency = finance_currency.currentText()
+        summary = ministry_db.financial_summary(currency)
+        finance_summary.setText(
+            f"{currency} · Income: {summary['income_minor']/100:,.2f} · "
+            f"Expenses: {summary['expense_minor']/100:,.2f} · Balance: {summary['balance_minor']/100:,.2f}"
+        )
+        rows = ministry_db.list_transactions()
+        finance_table.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            values = [row["id"], row["kind"], row["category"], f"{row['amount_minor']/100:,.2f}",
+                      row["currency"], row["reference"], row["occurred_at"]]
+            for j, value in enumerate(values):
+                finance_table.setItem(i, j, QTableWidgetItem(str(value or "")))
+    def add_finance_ui():
+        try:
+            ministry_db.record_transaction(finance_kind.currentData(), finance_category.text(),
+                finance_amount.text(), finance_currency.currentText(), finance_actor.text(),
+                finance_reference.text(), finance_description.text())
+            finance_category.clear(); finance_amount.clear(); finance_reference.clear()
+            refresh_finance()
+        except Exception as exc:
+            QMessageBox.warning(window, "Transaction not saved", str(exc))
+    finance_add.clicked.connect(add_finance_ui)
+    finance_currency.currentIndexChanged.connect(refresh_finance)
+    admin_tabs.addTab(finance_page, "Finance")
+    admin_layout.addWidget(admin_tabs, 1)
+    tabs.addTab(admin_page, "Administration & Finance")
+    refresh_members()
+    refresh_departments()
+    refresh_attendance()
+    refresh_events()
+    refresh_finance()
 
     window.setCentralWidget(tabs)
     if profile.church_name:
