@@ -26,7 +26,7 @@ def main():
     from .bible_library import BibleLibrary
     from .ministry import ChurchProfile, ChurchProfileStore, AudienceLanguageMode
     from .public_portal import PortalSettings, PortalSettingsStore, generate_public_portal
-    from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS
+    from .graphics import GraphicsSettings, GraphicsSettingsStore, BroadcastCanvas, BroadcastOutput, SCENES, TRANSITIONS, LAYOUTS
 
     root = data_directory()
     library = BibleLibrary(root / "studio.db")
