@@ -197,12 +197,21 @@ main{width:min(900px,100%);background:#1b2940;border:1px solid #34445e;border-ra
 </style></head><body><main><div class="eyebrow">Live ministry message</div>
 <div id="message" role="status" aria-live="polite">Waiting for the next message…</div>
 <div class="meta"><span id="language">Language: —</span><span id="mode"></span></div>
+<label for="audience-language">Listen in: </label><select id="audience-language"><option value="original">Original language</option></select>
 <div id="updated" class="meta"></div><div id="status">Connecting to live updates…</div></main>
 <script>
 (() => {
   const message=document.getElementById("message"), language=document.getElementById("language");
   const mode=document.getElementById("mode"), updated=document.getElementById("updated");
-  const status=document.getElementById("status"); let lastUpdated="";
+  const selector=document.getElementById("audience-language");
+  const status=document.getElementById("status"); let lastUpdated="", liveData={};
+  function renderMessage() {
+    const translations=liveData.translations && typeof liveData.translations==="object"?liveData.translations:{};
+    const selected=selector.value;
+    const translated=selected!=="original" && typeof translations[selected]==="string"?translations[selected]:"";
+    message.textContent=translated || liveData.original_text || "The operator has not entered a message.";
+  }
+  selector.addEventListener("change",renderMessage);
   async function refresh() {
     try {
       const response=await fetch("audience-live.json?ts="+Date.now(),{cache:"no-store"});
@@ -212,8 +221,24 @@ main{width:min(900px,100%);background:#1b2940;border:1px solid #34445e;border-ra
         throw new Error("The live message file has an invalid format.");
       const stamp=typeof data.updated_at==="string"?data.updated_at:"";
       if(stamp!==lastUpdated) {
-        message.textContent=data.original_text || "The operator has not entered a message.";
-        language.textContent="Language: "+(typeof data.source_language==="string"?data.source_language:"unspecified");
+        liveData=data;
+        const previous=selector.value;
+        selector.replaceChildren();
+        const originalOption=document.createElement("option");
+        originalOption.value="original"; originalOption.textContent="Original language";
+        selector.appendChild(originalOption);
+        const translations=data.mode==="multilingual_translation" && data.translations &&
+          typeof data.translations==="object"?data.translations:{};
+        Object.keys(translations).sort().forEach(code=>{
+          if(typeof translations[code]!=="string") return;
+          const option=document.createElement("option");
+          option.value=code; option.textContent=code.toUpperCase();
+          selector.appendChild(option);
+        });
+        selector.value=[...selector.options].some(option=>option.value===previous)?previous:"original";
+        renderMessage();
+        selector.hidden=selector.options.length<2;
+        language.textContent="Original language: "+(typeof data.source_language==="string"?data.source_language:"unspecified");
         mode.textContent=data.mode==="single_language"?"Single language · translations off":
           (data.mode==="multilingual_translation"?"Multilingual mode":"Language mode");
         updated.textContent=stamp?"Updated: "+stamp:""; lastUpdated=stamp;
