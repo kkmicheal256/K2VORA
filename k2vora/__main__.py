@@ -1559,10 +1559,86 @@ def main():
     refresh_events()
     refresh_finance()
 
+    # Built-in AI assistant uses the same securely stored API credential and desktop session.
+    from .ai_assistant import K2VORAAssistant
+    assistant_page = QWidget()
+    assistant_layout = QVBoxLayout(assistant_page)
+    assistant_layout.addWidget(QLabel("<h2>K2VORA AI Assistant</h2>"))
+    assistant_layout.addWidget(QLabel(
+        "Ask for sermon outlines, service plans, Bible-study help, announcements, production guidance "
+        "or administration assistance. Requests are sent to OpenAI; do not include sensitive member or financial details."
+    ))
+    assistant_context = (
+        f"Ministry name: {profile.church_name}. Leader: {profile.leader_name}. "
+        f"Location: {profile.city}, {profile.country}. Service times: {profile.service_times}."
+    )
+    assistant_client = K2VORAAssistant()
+    assistant_prompt = QTextEdit()
+    assistant_prompt.setPlaceholderText("Ask K2VORA AI to help with your ministry or live production…")
+    assistant_prompt.setMaximumHeight(100)
+    assistant_layout.addWidget(assistant_prompt)
+    assistant_ask = QPushButton("ASK K2VORA AI")
+    assistant_layout.addWidget(assistant_ask)
+    assistant_status = QLabel("Ready. Save your OpenAI key in Voice Recognition settings to enable AI.")
+    assistant_layout.addWidget(assistant_status)
+    assistant_answer = QTextEdit()
+    assistant_answer.setReadOnly(True)
+    assistant_answer.setPlaceholderText("AI responses will appear here…")
+    assistant_layout.addWidget(assistant_answer, 1)
+    assistant_to_graphics = QPushButton("SEND AI RESPONSE TO GRAPHICS")
+    assistant_layout.addWidget(assistant_to_graphics)
+    assistant_results = queue.Queue()
+    assistant_timer = QTimer(window)
+    assistant_timer.setInterval(150)
+    def ask_assistant():
+        prompt = assistant_prompt.toPlainText().strip()
+        if not prompt:
+            return
+        assistant_ask.setEnabled(False)
+        assistant_status.setText("K2VORA AI is preparing a response…")
+        def worker():
+            try:
+                result = assistant_client.ask(prompt, assistant_context)
+                assistant_results.put(("ok", result))
+            except Exception as exc:
+                assistant_results.put(("error", str(exc)))
+        threading.Thread(target=worker, daemon=True, name="K2VORA-AIAssistant").start()
+        assistant_timer.start()
+    def poll_assistant():
+        try:
+            kind, value = assistant_results.get_nowait()
+            assistant_timer.stop()
+            assistant_ask.setEnabled(True)
+            if kind == "ok":
+                assistant_answer.setPlainText(value)
+                assistant_status.setText("Response ready.")
+            else:
+                assistant_status.setText(value)
+        except queue.Empty:
+            pass
+    def assistant_to_program():
+        answer = assistant_answer.toPlainText().strip()
+        if not answer:
+            return
+        title_text.setText(answer[:500])
+        subtitle_text.setText("K2VORA AI")
+        settings = current_graphics_settings()
+        settings.title = answer[:500]
+        settings.subtitle = "K2VORA AI"
+        output.set_settings(settings)
+        output.transition()
+        if not output.isVisible():
+            output.show()
+    assistant_ask.clicked.connect(ask_assistant)
+    assistant_timer.timeout.connect(poll_assistant)
+    assistant_to_graphics.clicked.connect(assistant_to_program)
+    tabs.addTab(assistant_page, "AI Assistant")
+    window.destroyed.connect(assistant_timer.stop)
+
     allowed_tabs = {
         "admin": None,
         "operator": {"Church Setup", "Bible Library", "Studio", "Graphics & Backgrounds",
-                     "Public Portal & QR", "Voice Recognition"},
+                     "Public Portal & QR", "Voice Recognition", "AI Assistant"},
         "finance": {"Church Setup", "Administration & Finance"},
         "viewer": {"Church Setup", "Bible Library", "Graphics & Backgrounds", "Public Portal & QR"},
     }
