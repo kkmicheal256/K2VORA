@@ -226,7 +226,7 @@ def main():
     for scene_name, scene_info in SCENES.items():
         scene_choice.addItem(scene_name + " — " + scene_info["description"], scene_name)
     scene_choice.setCurrentIndex(max(0, scene_choice.findData(graphics_settings.scene)))
-    title_text = QLineEdit(graphics_settings.title)
+    layout_choice = QComboBox()\n    layout_choice.addItems(list(LAYOUTS.keys()))\n    layout_choice.setCurrentText(graphics_settings.layout)\n    title_text = QLineEdit(graphics_settings.title)
     subtitle_text = QLineEdit(graphics_settings.subtitle)
     font_choice = QComboBox()
     font_choice.addItems(["Arial", "Aptos", "Calibri", "Georgia", "Tahoma", "Verdana", "Trebuchet MS"])
@@ -253,7 +253,7 @@ def main():
     transition_choice = QComboBox()
     transition_choice.addItems(list(TRANSITIONS))
     transition_choice.setCurrentText(graphics_settings.transition)
-    graphics_form.addRow("Built-in animated background", scene_choice)
+    graphics_form.addRow("Built-in animated background", scene_choice)\n    graphics_form.addRow("Graphic layout template", layout_choice)
     graphics_form.addRow("Main title / lyric", title_text)
     graphics_form.addRow("Subtitle / second line", subtitle_text)
     graphics_form.addRow("Font family", font_choice)
@@ -600,7 +600,7 @@ def main():
     refresh_bible_books()
     graphics_layout.addWidget(bible_box)
 
-    for control in (scene_choice,font_choice,transition_choice):
+    for control in (scene_choice,layout_choice,font_choice,transition_choice):
         control.currentIndexChanged.connect(refresh_graphics_preview)
     for control in (title_text,subtitle_text,text_color,accent_color,outline_color,lower_label):
         control.textChanged.connect(refresh_graphics_preview)
