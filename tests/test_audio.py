@@ -53,6 +53,19 @@ class AudioMixerTests(unittest.TestCase):
         self.assertEqual(silence.shape,(960,2))
         self.assertTrue(np.allclose(silence,0.0))
 
+    def test_stream_block_preserves_multiple_short_capture_chunks(self):
+        mixer=AudioInputMixer(samplerate=48000,channels=2)
+        channel=mixer.add_input("Mic")
+        channel.pending.append(np.ones((320,2),dtype=np.float32)*0.2)
+        channel.pending.append(np.ones((320,2),dtype=np.float32)*0.4)
+        first=mixer.stream_block(480)
+        self.assertEqual(first.shape,(480,2))
+        self.assertTrue(np.allclose(first[:320],0.2))
+        self.assertTrue(np.allclose(first[320:],0.4))
+        second=mixer.stream_block(480)
+        self.assertTrue(np.allclose(second[:160],0.4))
+        self.assertTrue(np.allclose(second[160:],0.0))
+
     def test_ffmpeg_audio_queue_accepts_pcm_without_blocking(self):
         class RunningProcess:
             def poll(self):
