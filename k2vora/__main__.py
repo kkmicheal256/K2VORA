@@ -1152,8 +1152,16 @@ def main():
     def make_voice_transcriber():
         provider = voice_provider.currentData()
         if provider == "openai":
-            if openai_key.text().strip():
-                save_voice_api_key()
+            entered_key = openai_key.text().strip()
+            if entered_key:
+                try:
+                    import keyring
+                    keyring.set_password("K2VORA", "openai", entered_key)
+                    openai_key.clear()
+                    voice_status.setText("OpenAI key saved securely in Windows Credential Manager.")
+                except Exception:
+                    voice_status.setText("Secure key storage unavailable; using the entered key for this session only.")
+                return OpenAIWhisperTranscriber(api_key=entered_key, model="whisper-1")
             transcriber = OpenAIWhisperTranscriber(model="whisper-1")
             if not transcriber.api_key:
                 raise RuntimeError("Save an OpenAI API key in the box above before starting online recognition.")
@@ -1194,7 +1202,7 @@ def main():
                 result = transcriber.transcribe(path, lang)
                 translations = {}
                 if selected_mode == AudienceLanguageMode.MULTILINGUAL.value:
-                    translator = OpenAITextTranslator()
+                    translator = OpenAITextTranslator(api_key=getattr(transcriber, "api_key", None))
                     translations = translator.translate(result.text, result.language, targets)
                 voice_results.put(("ok", (result, translations), path))
             except Exception as exc:
@@ -1635,7 +1643,7 @@ def main():
         assistant_status.setText("K2VORA AI is preparing a response…")
         def worker():
             try:
-                result = assistant_client.ask(prompt, assistant_context)
+                result = K2VORAAssistant().ask(prompt, assistant_context)
                 assistant_results.put(("ok", result))
             except Exception as exc:
                 assistant_results.put(("error", str(exc)))
