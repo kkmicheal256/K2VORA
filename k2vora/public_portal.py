@@ -9,6 +9,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from html import escape
 import json
+import os
+import tempfile
 from pathlib import Path
 import re
 import shutil
@@ -23,6 +25,33 @@ from .ministry import ChurchProfile
 class PortalSettings:
     public_portal_url: str = ""
     public_download_url: str = ""
+
+
+class PortalSettingsStore:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    def load(self) -> PortalSettings:
+        if not self.path.exists():
+            return PortalSettings()
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        return PortalSettings(str(data.get("public_portal_url", "")),
+                              str(data.get("public_download_url", "")))
+
+    def save(self, settings: PortalSettings) -> Path:
+        payload = json.dumps(asdict(settings), indent=2)
+        fd, temporary = tempfile.mkstemp(prefix="portal-settings-", suffix=".tmp", dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, self.path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return self.path
 
 
 def validate_public_url(value: str, label: str = "Public URL") -> str:
