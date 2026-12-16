@@ -99,7 +99,8 @@ class AudioMixerTests(unittest.TestCase):
         self.assertEqual(channel.dropped_frames,500)
         block=mixer.stream_block(500)
         self.assertEqual(block.shape,(500,2))
-        self.assertTrue(np.allclose(block,0.4))
+        self.assertTrue(np.allclose(block[:200],0.7))
+        self.assertTrue(np.allclose(block[200:],0.4))
         self.assertEqual(channel.pending_frames,0)
 
     def test_audio_stream_clock_emits_fixed_blocks_and_stops(self):
