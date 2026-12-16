@@ -45,7 +45,7 @@ The local data folder defaults to `%USERPROFILE%\\K2VORA` on Windows or `~/K2VOR
 - The audience viewer and portal are generated locally. K2VORA can upload the folder to an operator-provided SFTP server and optionally synchronize each new `audience-live.json` update. You must supply a hosting account, SSH credentials/private key, and the server host key in Windows `known_hosts`; K2VORA does not provide a hosting account.
 - The QR generator uses the public URLs configured by the operator; a QR code does not itself host a website or installer.
 - Bible editions must be imported only where the operator's licence or permission covers the intended use. K2VORA does not bundle copyrighted Bible text.
-- Streaming requires FFmpeg and a valid RTMP/RTMPS destination. Audio/video synchronization, long-running stream resilience, camera compatibility and performance must be verified on the actual production hardware.
+- The Windows installer bundles an FFmpeg executable; source runs can use the bundled `imageio-ffmpeg` dependency or a system FFmpeg. Streaming still requires a valid RTMP/RTMPS destination. Audio/video synchronization, long-running stream resilience, camera compatibility and performance must be verified on the actual production hardware.
 
 ## Historical project notes
 
