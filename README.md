@@ -8,7 +8,7 @@ The recovery branch currently contains:
 - A PySide6 desktop entry point and local SQLite Bible library with licensed USFM/SFM, ZIP, JSON and CSV import, search and passage retrieval.
 - Procedurally generated animated graphics scenes, editable text/layout templates, transitions and a separate program-output window.
 - A media import window that copies image/video assets into the local K2VORA media library.
-- OpenCV simultaneous multi-camera capture (up to four detected devices) with operator-controlled camera switching, preview-to-program handoff, and live fade, wipe-left, wipe-right and soft-reveal camera transitions.
+- OpenCV simultaneous multi-camera capture (up to four detected devices) with operator-controlled camera switching with independent preview and program sources, TAKE PREVIEW TO PROGRAM handoff, and live fade, wipe-left, wipe-right and soft-reveal transitions.
 - Importable image/video media library, editable lyrics/text overlays and Bible verse-to-program output.
 - Multi-input microphone mixer with per-input gain, mute, pan, peak metering and speaker monitoring.
 - An FFmpeg RTMP/RTMPS output path with a separate localhost PCM-audio transport, AAC audio encoding, bounded audio queue and mixed microphone input when audio devices are running.
