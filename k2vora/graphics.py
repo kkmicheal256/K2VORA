@@ -32,6 +32,14 @@ SCENES = {
 }
 
 TRANSITIONS = ("Fade", "Wipe left", "Wipe right", "Soft reveal", "Instant")
+LAYOUTS = {
+    "Worship welcome": "Centered welcome title with subtitle and lower third",
+    "Sermon title": "Large sermon title with speaker or series line",
+    "Scripture": "Scripture-focused layout with reference line",
+    "Event stage": "Bold event headline with accent treatment",
+    "Announcement": "Clear announcement title and supporting line",
+    "Minimal": "Clean centred title with no lower-third emphasis",
+}
 
 @dataclass
 class GraphicsSettings:
