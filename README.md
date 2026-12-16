@@ -8,12 +8,13 @@ The recovery branch currently contains:
 - A PySide6 desktop entry point and local SQLite Bible library with licensed USFM/SFM, ZIP, JSON and CSV import, search and passage retrieval.
 - Procedurally generated animated graphics scenes, editable text/layout templates, transitions and a separate program-output window.
 - A media import window that copies image/video assets into the local K2VORA media library.
-- OpenCV camera and local video-file input, with operator-controlled preview-to-program handoff.
-- Editable lyrics/text overlays and Bible verse-to-program output.
-- An FFmpeg RTMP/RTMPS video-output path (video only; no audio mix yet).
+- OpenCV simultaneous multi-camera capture (up to four detected devices) with operator-controlled camera switching and preview-to-program handoff.
+- Importable image/video media library, editable lyrics/text overlays and Bible verse-to-program output.
+- Multi-input microphone mixer primitives with per-input gain, mute, pan and peak metering.
+- An FFmpeg RTMP/RTMPS video-output path. The microphone mixer is not yet connected to the stream encoder; synchronized audio/video streaming remains a follow-on task.
 - Church profile setup, local public-portal/QR generation, and Windows CI packaging workflow.
 
-These are recovery-build capabilities, not a completed broadcast appliance. Audio mixing, live audio capture, camera switching/fades between multiple sources, remote portal hosting, public download hosting, production AI/translation providers, and a signed Windows installer/release still require implementation and acceptance testing. Streaming requires FFmpeg installed on the operator's computer and a valid RTMP/RTMPS destination.
+These are recovery-build capabilities, not a completed broadcast appliance. Synchronized audio/video streaming, live audio routing into the encoder, camera transition effects, remote portal hosting, public download hosting, production AI/translation providers, and a signed Windows installer/release still require implementation and acceptance testing. Streaming requires FFmpeg installed on the operator's computer and a valid RTMP/RTMPS destination.
 
 ## Start the recovery build
 
