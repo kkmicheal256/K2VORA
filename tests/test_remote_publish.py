@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from k2vora.remote_publish import publish_directory_sftp
+from k2vora.remote_publish import publish_directory_sftp, publish_file_sftp
 
 
 class FakeSFTP:
@@ -47,6 +47,17 @@ class RemotePublishTests(unittest.TestCase):
                                            password="secret", client_factory=lambda: ssh)
             self.assertEqual(count, 2)
             self.assertEqual(len(ssh.sftp.uploads), 2)
+            self.assertTrue(ssh.closed)
+
+    def test_publishes_single_live_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            live = Path(folder) / "audience-live.json"
+            live.write_text('{"original_text":"Hello"}', encoding="utf-8")
+            ssh = FakeSSH()
+            remote = publish_file_sftp(live, "host.example", "operator", "/public_html",
+                                       password="secret", client_factory=lambda: ssh)
+            self.assertEqual(remote, "/public_html/audience-live.json")
+            self.assertEqual(len(ssh.sftp.uploads), 1)
             self.assertTrue(ssh.closed)
 
     def test_requires_credentials(self):
