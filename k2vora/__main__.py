@@ -309,7 +309,7 @@ def main():
     save_graphics = QPushButton("SAVE GRAPHICS STYLE")
     save_graphics.clicked.connect(save_graphics_style)
     graphics_layout.addWidget(save_graphics)
-    for control in (theme_choice, text_content, font_choice, font_size, text_color,
+    for control in (theme_choice, font_choice, font_size, text_color,
                     outline_color, outline_width):
         if isinstance(control, QComboBox):
             control.currentTextChanged.connect(refresh_graphics_preview)
