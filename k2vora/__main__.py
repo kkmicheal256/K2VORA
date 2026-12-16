@@ -1181,7 +1181,7 @@ def main():
                 if kind == "ok":
                     transcript, translations = payload
                     existing = voice_transcript.toPlainText().strip()
-                    voice_transcript.setPlainText((existing + "\\n" if existing else "") + transcript.text)
+                    voice_transcript.setPlainText((existing + "\n" if existing else "") + transcript.text)
                     voice_last_language[0] = (transcript.language if transcript.language not in ("", "und")
                                               else str(voice_language.currentData() or "und"))
                     voice_translations[0] = translations
