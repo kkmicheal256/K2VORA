@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 
 from k2vora.ministry import ChurchProfile
-from k2vora.public_portal import (PortalSettings, generate_public_portal, validate_public_url,\n                                  publish_audience_update)
+from k2vora.public_portal import (PortalSettings, generate_public_portal, validate_public_url,
+                                  publish_audience_update)
 
 
 class PublicPortalTests(unittest.TestCase):
