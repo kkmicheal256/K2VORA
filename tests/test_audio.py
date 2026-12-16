@@ -109,5 +109,33 @@ class AudioMixerTests(unittest.TestCase):
         self.assertEqual(output._audio_queue.get_nowait(),pcm)
         output.process=None
 
+    def test_ffmpeg_audio_queue_counts_dropped_chunks_when_full(self):
+        class RunningProcess:
+            def poll(self):
+                return None
+        output=FFmpegStreamOutput()
+        output.process=RunningProcess()
+        output._audio_queue=queue.Queue(maxsize=2)
+        output.write_audio(b"12345678")
+        output.write_audio(b"abcdefgh")
+        output.write_audio(b"ABCDEFGH")
+        self.assertEqual(output.audio_chunks_dropped,1)
+        self.assertEqual(output.audio_queue_high_water,2)
+        self.assertEqual(output._audio_queue.get_nowait(),b"abcdefgh")
+        self.assertEqual(output._audio_queue.get_nowait(),b"ABCDEFGH")
+        output.process=None
+
+    def test_ffmpeg_audio_queue_rejects_partial_pcm_frame(self):
+        class RunningProcess:
+            def poll(self):
+                return None
+        output=FFmpegStreamOutput()
+        output.process=RunningProcess()
+        output._audio_queue=queue.Queue(maxsize=2)
+        with self.assertRaises(ValueError):
+            output.write_audio(b"1234567")
+        self.assertEqual(output._audio_queue.qsize(),0)
+        output.process=None
+
 if __name__=="__main__":
     unittest.main()
