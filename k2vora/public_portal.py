@@ -194,24 +194,58 @@ main{width:min(900px,100%);background:#1b2940;border:1px solid #34445e;border-ra
 #message{font-size:clamp(1.8rem,5vw,3.4rem);line-height:1.25;white-space:pre-wrap;overflow-wrap:anywhere;margin:2rem 0}
 .meta{color:#b9c7da;font-size:.95rem;display:flex;gap:.7rem;flex-wrap:wrap}
 #status{color:#9fd7b0;margin-top:2rem;font-size:.9rem}
+.audio-controls{display:flex;gap:.65rem;flex-wrap:wrap;margin-top:1rem}
+button,select{font:inherit;border-radius:9px;padding:.65rem .85rem;border:1px solid #60738f;background:#263a56;color:#fff}
+button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid #7dd3fc;outline-offset:2px}
 </style></head><body><main><div class="eyebrow">Live ministry message</div>
 <div id="message" role="status" aria-live="polite">Waiting for the next message…</div>
 <div class="meta"><span id="language">Language: —</span><span id="mode"></span></div>
 <label for="audience-language">Listen in: </label><select id="audience-language"><option value="original">Original language</option></select>
+<div class="audio-controls"><button id="speak-message" type="button">Play spoken message</button>
+<button id="stop-speech" type="button">Stop audio</button></div>
 <div id="updated" class="meta"></div><div id="status">Connecting to live updates…</div></main>
 <script>
 (() => {
   const message=document.getElementById("message"), language=document.getElementById("language");
   const mode=document.getElementById("mode"), updated=document.getElementById("updated");
   const selector=document.getElementById("audience-language");
-  const status=document.getElementById("status"); let lastUpdated="", liveData={};
+  const status=document.getElementById("status");
+  const speakButton=document.getElementById("speak-message");
+  const stopButton=document.getElementById("stop-speech");
+  let lastUpdated="", liveData={};
   function renderMessage() {
     const translations=liveData.translations && typeof liveData.translations==="object"?liveData.translations:{};
     const selected=selector.value;
     const translated=selected!=="original" && typeof translations[selected]==="string"?translations[selected]:"";
     message.textContent=translated || liveData.original_text || "The operator has not entered a message.";
   }
-  selector.addEventListener("change",renderMessage);
+  function speakMessage() {
+    const spokenText=message.textContent.trim();
+    if(!spokenText) return;
+    if(!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+      status.textContent="Spoken audio is not supported by this browser.";
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance=new SpeechSynthesisUtterance(spokenText);
+    const languageCode=selector.value==="original"?(liveData.source_language || ""):selector.value;
+    if(languageCode) {
+      utterance.lang=languageCode;
+      const matchingVoice=window.speechSynthesis.getVoices().find(voice=>
+        voice.lang && voice.lang.toLowerCase().startsWith(languageCode.toLowerCase()));
+      if(matchingVoice) utterance.voice=matchingVoice;
+    }
+    utterance.onerror=()=>{status.textContent="The selected language may not have a speech voice installed on this device.";};
+    window.speechSynthesis.speak(utterance);
+    status.textContent="Playing spoken message using this device's available speech voice.";
+  }
+  function stopSpeech() {
+    if("speechSynthesis" in window) window.speechSynthesis.cancel();
+    status.textContent="Audio stopped.";
+  }
+  speakButton.addEventListener("click",speakMessage);
+  stopButton.addEventListener("click",stopSpeech);
+  selector.addEventListener("change",()=>{stopSpeech();renderMessage();});
   async function refresh() {
     try {
       const response=await fetch("audience-live.json?ts="+Date.now(),{cache:"no-store"});
