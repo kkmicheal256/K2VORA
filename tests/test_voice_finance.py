@@ -2,7 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from k2vora.voice import (Transcript, transcribe_for_audience, OpenAIWhisperTranscriber,\n                          OpenAITextTranslator, detect_bible_reference)
+from k2vora.voice import (Transcript, transcribe_for_audience, OpenAIWhisperTranscriber,
+                          OpenAITextTranslator, detect_bible_reference)
 from k2vora.finance import MinistryDatabase
 
 
