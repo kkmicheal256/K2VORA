@@ -104,7 +104,7 @@ class AudioMixerTests(unittest.TestCase):
         output=FFmpegStreamOutput()
         output.process=RunningProcess()
         output._audio_queue=queue.Queue(maxsize=2)
-        pcm=b"\\x00\\x00\\x80?"
+        pcm=b"12345678"
         output.write_audio(pcm)
         self.assertEqual(output._audio_queue.get_nowait(),pcm)
         output.process=None
